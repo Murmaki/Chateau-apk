@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
         SmsStore.observe(this)
         resumes++
         front = true
+        lifecycleScope.launch { Updates.check(applicationContext) }
         if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) raiseGate()
     }
 

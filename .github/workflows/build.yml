@@ -37,4 +37,5 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Château build ${{ github.run_number }}
           files: Chateau.apk
+          body_path: NOTES.md
           make_latest: true

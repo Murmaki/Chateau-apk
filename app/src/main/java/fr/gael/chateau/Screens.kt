@@ -105,6 +105,7 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
                 is Screen.Inventory -> InventoryScreen(screen.kind, go)
                 Screen.Setup -> SetupScreen(resumes, go)
             }
+            if (screen == Screen.Home || screen == Screen.Setup) UpdateDialog()
             Gate(gate, onGateOpen)
         }
     }
@@ -364,6 +365,51 @@ private fun Picker(title: String, onClose: () -> Unit, onReset: () -> Unit, onPi
                     AppIcon(app, 40.dp)
                     T(app.label, size = 24, lines = 1)
                 }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Mise à jour
+
+@Composable
+private fun UpdateDialog() {
+    val release = Updates.offer ?: return
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val current = remember { Updater.currentBuild(ctx) }
+    val busy = Updates.step == Updates.Step.Download
+    BackHandler { if (!busy) Updates.no(ctx) }
+    Box(
+        Modifier.fillMaxSize().background(Color(0xB3070A18)).tap { }.padding(horizontal = 28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(Modifier.fillMaxWidth().window().padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(62.dp).relief(), contentAlignment = Alignment.Center) {
+                    Px(R.drawable.ic_contacts, Modifier.size(48.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    T("Mettre à jour ?", size = 32, color = Pal.GoldHi, lines = 1)
+                    T("Version $current vers ${release.build}", color = Pal.Dim, lines = 1)
+                }
+            }
+            when (Updates.step) {
+                Updates.Step.Ask -> if (release.notes.isNotEmpty()) T(release.notes, size = 23, lines = 8)
+                Updates.Step.Permission ->
+                    T("Autorise Château à installer des applis, reviens ici, puis touche Oui une deuxième fois.", size = 23)
+                Updates.Step.Failed ->
+                    T("La mise à jour n'a pas marché. Vérifie ta connexion, puis touche Oui pour réessayer.", size = 23)
+                Updates.Step.Download -> {
+                    T("Téléchargement : ${(Updates.progress * 100).toInt()} %", size = 23, lines = 1)
+                    Box(Modifier.fillMaxWidth().height(18.dp).background(Pal.SlotLo)) {
+                        Box(Modifier.fillMaxWidth(Updates.progress.coerceIn(0f, 1f)).height(18.dp).background(Pal.Gold))
+                    }
+                }
+            }
+            if (!busy) Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Btn("Non", Modifier.weight(1f)) { Updates.no(ctx) }
+                Btn("Oui", Modifier.weight(1f), gold = true) { scope.launch { Updates.yes(ctx.applicationContext) } }
             }
         }
     }
@@ -787,6 +833,14 @@ private fun SetupScreen(resumes: Int, go: Go) {
                             val ok = withContext(Dispatchers.Default) { Wallpapers.setStillLock(ctx.applicationContext) }
                             Toast.makeText(ctx, if (ok) "C'est fait" else "Le téléphone a refusé l'image", Toast.LENGTH_SHORT).show()
                         }
+                    }
+                }
+            }
+            item {
+                val build = remember { Updater.currentBuild(ctx) }
+                Quest(R.drawable.ic_contacts, "Mises à jour", "Tu as la version $build", true, "Vérifier") {
+                    scope.launch {
+                        Updates.checkNow(ctx.applicationContext)?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
                     }
                 }
             }
