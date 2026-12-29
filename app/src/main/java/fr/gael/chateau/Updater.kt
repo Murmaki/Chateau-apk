@@ -1,11 +1,16 @@
 package fr.gael.chateau
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.core.app.NotificationCompat
 import android.widget.Toast
 import android.net.Uri
 import android.os.SystemClock
@@ -135,6 +140,50 @@ class InstallReceiver : BroadcastReceiver() {
     }
 }
 
+/**
+ * Android ferme Château pour le remplacer, et certains téléphones ne le relancent pas : il ne reste qu'un écran vide.
+ * La nouvelle version rouvre donc l'accueil elle-même, ou le propose par une notification si Android refuse.
+ */
+class AfterUpdate : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val ctx = context.applicationContext
+        val asked = ctx.getSharedPreferences("chateau", Context.MODE_PRIVATE).getLong("maj_lancee", 0L)
+        // Seulement après un « Oui » récent (0 : version d'avant, qui ne notait pas l'heure).
+        if (asked != 0L && System.currentTimeMillis() - asked > 15 * 60_000L) return
+        opened = false
+        val home = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(home) }
+        val pending = goAsync()
+        Handler(Looper.getMainLooper()).postDelayed({
+            runCatching { if (!opened) remind(ctx, home) }
+            pending.finish()
+        }, 2_500)
+    }
+
+    private fun remind(ctx: Context, home: Intent) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Mise à jour terminée", NotificationManager.IMPORTANCE_HIGH))
+        nm.notify(
+            TAG, 1,
+            NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat_sms).setContentTitle("Château est à jour")
+                .setContentText("Touche ici pour revenir à l'accueil").setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(ctx, 1, home, PendingIntent.FLAG_IMMUTABLE)).build(),
+        )
+    }
+
+    companion object {
+        private const val CHANNEL = "maj_finie"
+        private const val TAG = "maj"
+        private var opened = false
+
+        fun back(ctx: Context) {
+            opened = true
+            ctx.getSystemService(NotificationManager::class.java)?.cancel(TAG, 1)
+        }
+    }
+}
+
 /** La fenêtre « Mettre à jour ? Oui / Non ». Rien n'est téléchargé avant un « Oui ». */
 object Updates {
     enum class Step { Ask, Permission, Download, Failed }
@@ -199,6 +248,7 @@ object Updates {
         progress = 0f
         try {
             val file = Updater.download(ctx, release.apkUrl) { progress = it }
+            prefs(ctx).edit().putLong("maj_lancee", System.currentTimeMillis()).commit()
             withContext(Dispatchers.IO) { Updater.install(ctx, file) }
             offer = null
         } catch (e: CancellationException) {

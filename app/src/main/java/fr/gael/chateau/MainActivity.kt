@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        AfterUpdate.back(this)
         Banner.front = screen
         onScreen = true
     }
@@ -149,6 +150,15 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent): Boolean {
         if (intent.getBooleanExtra("options", false)) {
             screen = Screen.Setup
+            return true
+        }
+        intent.getStringExtra("composer")?.let {
+            PhoneStore.dialed = it
+            screen = Screen.Phone
+            return true
+        }
+        if (intent.getBooleanExtra("journal", false)) {
+            screen = Screen.Phone
             return true
         }
         val text = intent.getStringExtra("sms_texte")

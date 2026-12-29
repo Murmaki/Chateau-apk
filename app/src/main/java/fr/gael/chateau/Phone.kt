@@ -1,6 +1,8 @@
 package fr.gael.chateau
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.role.RoleManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -11,10 +13,12 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.telecom.TelecomManager
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.Locale
 
@@ -113,7 +117,9 @@ object PhoneStore {
     }
 
     /** Les appels manqués ont été vus. */
+    @SuppressLint("MissingPermission")
     fun markSeen(ctx: Context) {
+        if (isDefault(ctx)) runCatching { telecom(ctx)?.cancelMissedCallsNotification() }
         if (!SmsStore.has(ctx, Manifest.permission.WRITE_CALL_LOG)) return
         val v = ContentValues().apply {
             put(CallLog.Calls.NEW, 0)
@@ -183,14 +189,48 @@ object PhoneStore {
             runCatching { ctx.getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(number) == true }.getOrDefault(false)
     }
 
+    /** Numéro transmis par une autre appli, à montrer sur le pavé. */
+    var dialed by mutableStateOf<String?>(null)
+
+    private fun telecom(ctx: Context) = ctx.getSystemService(TelecomManager::class.java)
+
+    fun isDefault(ctx: Context) = telecom(ctx)?.defaultDialerPackage == ctx.packageName
+
+    fun askDefault(ctx: Context): Intent? =
+        if (Build.VERSION.SDK_INT >= 29) {
+            ctx.getSystemService(RoleManager::class.java)
+                ?.takeIf { it.isRoleAvailable(RoleManager.ROLE_DIALER) }
+                ?.createRequestRoleIntent(RoleManager.ROLE_DIALER)
+        } else {
+            Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER)
+                .putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, ctx.packageName)
+        }
+
+    /** Coupe la sonnerie sans refuser l'appel. */
+    @SuppressLint("MissingPermission")
+    fun hush(ctx: Context) {
+        runCatching { telecom(ctx)?.silenceRinger() }
+    }
+
     /**
-     * Lance l'appel. Android interdit aux applis d'appeler directement les urgences : dans ce cas, ou sans
-     * autorisation, le numéro s'ouvre dans l'appli Téléphone d'origine, prêt à être appelé.
+     * Lance l'appel. Quand Château est l'appli Téléphone, Android accepte tous les numéros, urgences comprises
+     * (il les confie alors à l'appli d'origine). Sinon, les urgences s'ouvrent dans l'appli d'origine, prêtes à appeler.
      */
+    @SuppressLint("MissingPermission")
     fun place(ctx: Context, number: String) {
         if (number.isBlank()) return
-        val direct = SmsStore.has(ctx, Manifest.permission.CALL_PHONE) && !isEmergency(ctx, number)
-        startSafely(ctx, Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+        val uri = Uri.fromParts("tel", number, null)
+        val can = SmsStore.has(ctx, Manifest.permission.CALL_PHONE)
+        if (can && isDefault(ctx) && runCatching { telecom(ctx)!!.placeCall(uri, null) }.isSuccess) return
+        if (can && !isEmergency(ctx, number)) startSafely(ctx, Intent(Intent.ACTION_CALL, uri))
+        else startSafely(ctx, Intent(Intent.ACTION_DIAL, uri).setPackage(otherDialer(ctx)))
+    }
+
+    /** L'appli Téléphone d'origine, pour ne jamais tourner en rond vers Château. */
+    private fun otherDialer(ctx: Context): String? {
+        val t = telecom(ctx) ?: return null
+        return t.defaultDialerPackage?.takeIf { it != ctx.packageName }
+            ?: if (Build.VERSION.SDK_INT >= 29) t.systemDialerPackage else null
     }
 
     fun voicemail(ctx: Context) {

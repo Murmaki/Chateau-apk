@@ -74,13 +74,19 @@ fun Gate(state: GateState, onOpen: () -> Unit) {
             GateState.Open -> Unit
         }
     }
-    if (state == GateState.Open) return
+    if (state != GateState.Open) Herse { up.value }
+}
+
+/** Le dessin de la herse : 0 fermée, 1 tout en haut. */
+@Composable
+fun Herse(up: () -> Float) {
     Canvas(Modifier.fillMaxSize()) {
+        val lift = up()
         val u = size.width / 130f
         val rows = ceil(size.height / u)
-        drawRect(Color(0xFF070A18), alpha = 0.6f * (1f - up.value))
+        drawRect(Color(0xFF070A18), alpha = 0.6f * (1f - lift))
         // La herse monte par crans, comme un vieux mécanisme.
-        val shift = floor((rows + 10) * up.value / 3) * 3
+        val shift = floor((rows + 10) * lift / 3) * 3
         fun px(x: Float, y: Float, w: Float, h: Float, c: Long) =
             drawRect(Color(c), Offset(x * u, (y - shift) * u), Size(w * u, h * u))
         val bottom = rows + 2

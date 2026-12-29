@@ -106,6 +106,8 @@ object Banner {
         main.post { if (view?.notif?.key == key) view?.leave() }
     }
 
+    fun dropSoon() = main.post { drop() }
+
     fun drop() {
         main.removeCallbacks(hide)
         val v = view ?: return

@@ -1,1 +1,1 @@
-Écran Téléphone : journal, contacts, favoris et pavé de pierre. Bannières de notification 16 bits. Sur l'accueil, glisse vers le bas pour les notifications, vers le haut pour l'inventaire.
+Écran d'appel du château : lève la herse pour décrocher, baisse-la pour refuser. Un bruitage par chiffre sur le clavier. L'écran vide après une mise à jour est corrigé.

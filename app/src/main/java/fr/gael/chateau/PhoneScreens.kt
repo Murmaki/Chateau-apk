@@ -1,11 +1,13 @@
 package fr.gael.chateau
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
-import android.media.ToneGenerator
+import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,6 +80,43 @@ fun rememberPhoneAccess(): () -> Unit {
     }
 }
 
+/** Demande à Android de confier les appels à Château, après avoir dit ce que ça change. */
+@Composable
+fun rememberBecomePhone(): Pair<() -> Unit, @Composable () -> Unit> {
+    val ctx = LocalContext.current
+    var ask by remember { mutableStateOf(false) }
+    val alerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        SmsStore.permissionsChanged()
+        PhoneStore.observe(ctx)
+        PhoneStore.changed()
+        if (PhoneStore.isDefault(ctx)) {
+            CallNotif.prepare(ctx)
+            if (Build.VERSION.SDK_INT >= 33) alerts.launch("android.permission.POST_NOTIFICATIONS")
+            // Sans cet accord, l'écran d'appel ne pourrait pas s'allumer quand le téléphone est verrouillé.
+            if (Build.VERSION.SDK_INT >= 34 && ctx.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == false) {
+                startSafely(ctx, Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", ctx.packageName, null)))
+            }
+        }
+    }
+    val start: () -> Unit = {
+        val intent = PhoneStore.askDefault(ctx)
+        if (intent == null) Toast.makeText(ctx, "Ce téléphone ne permet pas de changer d'appli Téléphone", Toast.LENGTH_LONG).show()
+        else runCatching { role.launch(intent) }
+    }
+    val dialog: @Composable () -> Unit = {
+        if (ask) Ask(
+            Question(
+                "Château, ton appli Téléphone ?",
+                "Tes appels s'ouvriront dans le château : lève la herse pour décrocher, baisse-la pour refuser. " +
+                    "Garde l'appli d'origine : Android s'en sert pour les urgences, et tu peux y revenir dans Options.",
+                "Oui", start,
+            ),
+        ) { ask = false }
+    }
+    return Pair({ ask = true }, dialog)
+}
+
 @Composable
 fun PhoneScreen(resumes: Int, onScreen: Boolean, go: Go) {
     val ctx = LocalContext.current
@@ -93,6 +132,17 @@ fun PhoneScreen(resumes: Int, onScreen: Boolean, go: Go) {
     var typed by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<Target?>(null) }
     var question by remember { mutableStateOf<Question?>(null) }
+
+    val (become, becomeDialog) = rememberBecomePhone()
+    val isPhone = remember(resumes, version) { PhoneStore.isDefault(ctx) }
+    // Un numéro touché dans une autre appli arrive ici, prêt à être appelé.
+    LaunchedEffect(PhoneStore.dialed) {
+        PhoneStore.dialed?.let {
+            typed = it.filter { c -> c.isDigit() || c in "+*#,;" }
+            tab = PhoneTab.Pad
+            PhoneStore.dialed = null
+        }
+    }
 
     val calls by produceState<List<Call>?>(null, version, resumes, people) {
         value = withContext(Dispatchers.IO) { PhoneStore.calls(app) }
@@ -124,6 +174,10 @@ fun PhoneScreen(resumes: Int, onScreen: Boolean, go: Go) {
         }
         when (tab) {
             PhoneTab.Log -> {
+                if (canRead && !isPhone) T(
+                    "Décrocher derrière la herse : fais de Château ton appli Téléphone. Touche ici.",
+                    Modifier.fillMaxWidth().window().tap(onClick = become).padding(14.dp), size = 22, color = Pal.GoldHi,
+                )
                 if (!canRead) {
                     T(
                         "Pour voir tes appels, donne-moi accès au journal. Touche ici.",
@@ -264,6 +318,7 @@ fun PhoneScreen(resumes: Int, onScreen: Boolean, go: Go) {
         ) { target = null }
     }
     question?.let { q -> Ask(q) { question = null } }
+    becomeDialog()
 }
 
 private fun iconOf(k: CallKind) = when (k) {
@@ -318,24 +373,16 @@ private val KEYS = listOf(
     "7" to "PQRS", "8" to "TUV", "9" to "WXYZ", "*" to "", "0" to "+", "#" to "",
 )
 
-/** Le pavé de pierre, avec la vraie tonalité de chaque touche. */
+/** Le pavé de pierre, avec un bruitage par chiffre. */
 @Composable
-private fun Pad(onHoldOne: () -> Unit, onKey: (String) -> Unit) {
+fun Pad(onHoldOne: () -> Unit, onKey: (String) -> Unit) {
     val ctx = LocalContext.current
     val view = LocalView.current
-    val tone = remember { runCatching { ToneGenerator(AudioManager.STREAM_SYSTEM, 55) }.getOrNull() }
-    DisposableEffect(Unit) { onDispose { tone?.release() } }
+    val sound = remember { PadSound(ctx.applicationContext) }
+    DisposableEffect(Unit) { onDispose { sound.release() } }
     fun press(key: String) {
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        val quiet = ctx.getSystemService(AudioManager::class.java)?.ringerMode != AudioManager.RINGER_MODE_NORMAL
-        if (!quiet) tone?.startTone(
-            when (key) {
-                "*" -> ToneGenerator.TONE_DTMF_S
-                "#" -> ToneGenerator.TONE_DTMF_P
-                else -> ToneGenerator.TONE_DTMF_0 + key.toInt()
-            },
-            110,
-        )
+        sound.play(key)
         onKey(key)
     }
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {

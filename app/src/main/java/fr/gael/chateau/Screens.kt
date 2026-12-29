@@ -123,6 +123,12 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
             }
             Dissolve(screen, back)
             if (screen == Screen.Home || screen == Screen.Setup) UpdateDialog()
+            if (Calls.any()) T(
+                "Appel en cours : touche pour revenir",
+                Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.systemBars).padding(top = 8.dp).window()
+                    .tap { CallActivity.open(ctx) }.padding(horizontal = 16.dp, vertical = 9.dp),
+                size = 23, color = Pal.GoldHi, lines = 1,
+            )
             PortalOverlay()
             Gate(gate, onGateOpen)
         }
@@ -711,6 +717,8 @@ private fun SetupScreen(resumes: Int, go: Go) {
     val (become, becomeDialog) = rememberBecomeSms()
     val phoneAccess = rememberPhoneAccess()
     val phone = remember(resumes, PhoneStore.version) { PhoneStore.canRead(ctx) && SmsStore.has(ctx, Manifest.permission.CALL_PHONE) }
+    val (becomePhone, becomePhoneDialog) = rememberBecomePhone()
+    val dialer = remember(resumes, PhoneStore.version) { PhoneStore.isDefault(ctx) }
     val smsApp = remember(resumes, SmsStore.version) { SmsStore.isDefault(ctx) }
     val google = remember(resumes) { KeyboardPrefs.systemSpeller(ctx) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -763,6 +771,11 @@ private fun SetupScreen(resumes: Int, go: Go) {
             item { BannerOptions(resumes) }
             item {
                 Quest(R.drawable.ic_appels, "Téléphone", "Voir ton journal et appeler depuis Château", phone, onClick = phoneAccess)
+            }
+            item {
+                Quest(R.drawable.ic_appels, "Écran d'appel", if (dialer) "Touche pour choisir une autre appli" else "Lever la herse pour décrocher", dialer) {
+                    if (dialer) startSafely(ctx, Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) else becomePhone()
+                }
             }
             item {
                 Quest(R.drawable.ic_mail, "Appli SMS", "Recevoir et gérer tes SMS dans Château", smsApp, onClick = become)
@@ -853,6 +866,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
         }
     }
     becomeDialog()
+    becomePhoneDialog()
 }
 
 /** Les bannières 16 bits : l'autorisation, puis les applis qui les utilisent. */
