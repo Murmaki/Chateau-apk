@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
@@ -56,8 +57,10 @@ class MainActivity : ComponentActivity() {
             when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     // L'écran s'éteint juste après la mise en pause : on tolère un petit délai.
+                    // Écran déjà rallumé : l'annonce arrive trop tard, on laisse ouvert.
+                    val interactive = getSystemService(PowerManager::class.java)?.isInteractive == true
                     val wasHere = front || SystemClock.uptimeMillis() - leftAt < 2_000
-                    if (wasHere && screen == Screen.Home && Motion.allowed(this@MainActivity)) gate = GateState.Closed
+                    if (wasHere && !interactive && screen == Screen.Home && Motion.allowed(this@MainActivity)) gate = GateState.Closed
                 }
                 Intent.ACTION_USER_PRESENT -> {
                     raiseGate()
@@ -68,9 +71,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun raiseGate() {
-        if (gate == GateState.Closed && front) gate = GateState.Rising
+    private fun unlocked() = getSystemService(PowerManager::class.java)?.isInteractive == true &&
+        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true
+
+    /** Lève la herse dès que le téléphone est ouvert. Les annonces d'Android arrivent parfois trop tôt ou trop tard : on revérifie. */
+    private val raise = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (gate != GateState.Closed || !front) return
+            if (unlocked()) gate = GateState.Rising else main.postDelayed(this, 80)
+        }
     }
+
+    private fun raiseGate() = raise.run()
 
     private val packages = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = loadApps()
@@ -113,7 +126,7 @@ class MainActivity : ComponentActivity() {
         front = true
         lifecycleScope.launch { Updates.check(applicationContext) }
         WeatherStore.refresh(this)
-        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) raiseGate()
+        raiseGate()
     }
 
     override fun onPause() {
@@ -123,6 +136,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Un doigt sur l'écran : la herse ne fait jamais attendre.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && gate != GateState.Open && unlocked()) gate = GateState.Open
         Portal.x = event.x
         Portal.y = event.y
         return super.dispatchTouchEvent(event)

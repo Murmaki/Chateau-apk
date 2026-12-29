@@ -1,1 +1,1 @@
-Si Android refuse Château comme appli SMS ou Téléphone, une fenêtre explique maintenant comment le débloquer.
+La herse ne reste plus bloquée après le déverrouillage : elle se lève plus vite, et un appui l'enlève aussitôt. Si Android refuse Château comme appli SMS ou Téléphone, une fenêtre explique comment le débloquer.

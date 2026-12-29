@@ -67,8 +67,8 @@ fun Gate(state: GateState, onOpen: () -> Unit) {
         when (state) {
             GateState.Closed -> up.snapTo(0f)
             GateState.Rising -> {
-                delay(120)
-                up.animateTo(1f, tween(700, easing = FastOutLinearInEasing))
+                up.snapTo(0f)
+                up.animateTo(1f, tween(420, easing = FastOutLinearInEasing))
                 onOpen()
             }
             GateState.Open -> Unit
