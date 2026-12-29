@@ -185,15 +185,25 @@ class SmsLinkActivity : Activity() {
 
 object SmsNotifs {
     private const val LOUD = "sms_chateau"
-    private const val QUIET = "sms_muet"
+    const val QUIET = "sms_muet"
+
+    /** Avec le son, mais sans la bannière d'Android : celle du château la remplace. */
+    private const val CASTLE = "sms_banniere"
     const val TAG = "sms"
 
     fun prepare(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(LOUD) == null) {
+        if (nm.getNotificationChannel(CASTLE) == null) {
             val sound = Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${ctx.packageName}/raw/chateau_message")
             nm.createNotificationChannel(
                 NotificationChannel(LOUD, "SMS", NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+                    enableVibration(true)
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                },
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CASTLE, "SMS avec la bannière du château", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
                     enableVibration(true)
                     lockscreenVisibility = Notification.VISIBILITY_PRIVATE
@@ -244,7 +254,7 @@ object SmsNotifs {
                 .putExtra("fil", thread).putExtra("fil_a", addresses.joinToString(";")),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val b = NotificationCompat.Builder(ctx, if (thread.toString() in SmsPrefs.muted(ctx)) QUIET else LOUD)
+        val b = NotificationCompat.Builder(ctx, if (thread.toString() in SmsPrefs.muted(ctx)) QUIET else if (Banner.ready(ctx)) CASTLE else LOUD)
             .setSmallIcon(R.drawable.ic_stat_sms).setStyle(style).setContentIntent(open).setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setColor(0xFFFFAE52.toInt())

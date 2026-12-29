@@ -2,6 +2,7 @@ package fr.gael.chateau
 
 import android.app.ActivityOptions
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.ComponentName
@@ -94,9 +95,33 @@ class NotifService : NotificationListenerService() {
         Notifs.items = emptyList()
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val before = Notifs.items.firstOrNull { it.key == sbn?.key }
+        refresh()
+        if (sbn != null) banner(sbn, before)
+    }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) = refresh()
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        refresh()
+        sbn?.let { Banner.gone(it.key) }
+    }
+
+    /** Affiche la bannière du château pour les SMS et les applis choisies, si la notification a vraiment du nouveau. */
+    private fun banner(sbn: StatusBarNotification, before: Notif?) {
+        val mine = sbn.packageName == packageName
+        if (mine && sbn.notification.channelId == SmsNotifs.QUIET) return
+        if (!mine && sbn.packageName !in Banner.apps(this)) return
+        val n = Notifs.items.firstOrNull { it.key == sbn.key } ?: return
+        if (before != null && before.title == n.title && before.text == n.text) return
+        if (before != null && sbn.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0) return
+        if (sbn.notification.category in setOf(Notification.CATEGORY_CALL, Notification.CATEGORY_ALARM, Notification.CATEGORY_TRANSPORT)) return
+        // « Ne pas déranger » et les notifications silencieuses restent silencieux.
+        val rank = Ranking()
+        if (currentRanking?.getRanking(sbn.key, rank) == true &&
+            (!rank.matchesInterruptionFilter() || rank.importance < NotificationManager.IMPORTANCE_DEFAULT)
+        ) return
+        Banner.show(this, n)
+    }
 
     private fun refresh() {
         val active = try {

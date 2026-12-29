@@ -21,6 +21,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -88,6 +89,8 @@ typealias Go = (Screen) -> Unit
 @Composable
 fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, onGateOpen: () -> Unit, go: Go) {
     val density = LocalDensity.current
+    // Pas de bannière par-dessus l'accueil ou la page Notifications : le message y est déjà.
+    LaunchedEffect(screen, visible) { Banner.front = if (visible) screen else null }
     // Une très grande taille de texte casserait les cases : on la limite.
     val ctx = LocalContext.current
     val motion = remember(resumes, screen) { Motion.allowed(ctx) }
@@ -239,6 +242,19 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
                         Toast.makeText(ctx, "Pour verrouiller d'un double appui, active-le dans Options", Toast.LENGTH_SHORT).show()
                     }
                 })
+            }
+            .pointerInput(Unit) {
+                // Glisser vers le bas : notifications du château. Vers le haut : inventaire.
+                var pulled = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { pulled = 0f },
+                    onDragEnd = {
+                        if (pulled > 70.dp.toPx()) go(Screen.Notifications) else if (pulled < -70.dp.toPx()) go(Screen.Inventory(null))
+                    },
+                ) { change, d ->
+                    change.consume()
+                    pulled += d
+                }
             }
             .windowInsetsPadding(WindowInsets.systemBars),
     ) {
@@ -736,6 +752,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
                     startSafely(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
             }
+            item { BannerOptions(resumes) }
             item {
                 Quest(R.drawable.ic_mail, "Appli SMS", "Recevoir et gérer tes SMS dans Château", smsApp, onClick = become)
             }
@@ -825,6 +842,49 @@ private fun SetupScreen(resumes: Int, go: Go) {
         }
     }
     becomeDialog()
+}
+
+/** Les bannières 16 bits : l'autorisation, puis les applis qui les utilisent. */
+@Composable
+private fun BannerOptions(resumes: Int) {
+    val ctx = LocalContext.current
+    val allowed = remember(resumes) { Banner.allowed(ctx) }
+    var on by remember { mutableStateOf(Banner.wanted(ctx)) }
+    var chosen by remember { mutableStateOf(Banner.apps(ctx)) }
+    // Les applis déjà choisies, puis celles qui ont une notification en ce moment.
+    val apps = (chosen + Notifs.items.map { it.pkg }).filter { it != ctx.packageName }.distinct().mapNotNull { Apps.byPackage(it) }
+    Column(Modifier.fillMaxWidth().window().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        T("Bannières du château", size = 25, color = Pal.GoldHi, lines = 1)
+        if (!allowed) {
+            T("Pour remplacer la bannière de ton téléphone, Château doit pouvoir s'afficher par-dessus les autres applis.")
+            Btn("Autoriser", Modifier.fillMaxWidth(), gold = true) { Banner.askPermission(ctx) }
+        } else {
+            Btn(if (on) "Bannières : oui" else "Bannières : non", Modifier.fillMaxWidth(), size = 22, height = 44.dp) {
+                on = !on
+                Banner.setWanted(ctx, on)
+            }
+            if (on) {
+                T("Les SMS les utilisent déjà. Pour une autre appli, touche-la : sa page Android s'ouvre. Coupe-y l'affichage à l'écran (« pop-up »), en gardant le son.")
+                if (apps.isEmpty()) T("Les applis apparaissent ici quand elles ont une notification.", color = Pal.Dim)
+                apps.forEach { app ->
+                    Row(
+                        Modifier.fillMaxWidth().tap {
+                            if (Banner.toggle(ctx, app.pkg)) startSafely(
+                                ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.pkg),
+                            )
+                            chosen = Banner.apps(ctx)
+                        }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AppIcon(app, 34.dp)
+                        T(app.label, Modifier.weight(1f), size = 23, lines = 1)
+                        T(if (app.pkg in chosen) "Château" else "Android", color = if (app.pkg in chosen) Pal.Gold else Pal.Dim, lines = 1)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** La météo du château : on tape sa ville, sans donner sa position. */

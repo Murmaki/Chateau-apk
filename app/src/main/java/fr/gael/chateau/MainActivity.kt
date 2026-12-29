@@ -128,10 +128,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        Banner.front = screen
         onScreen = true
     }
 
     override fun onStop() {
+        Banner.front = null
         onScreen = false
         super.onStop()
     }
