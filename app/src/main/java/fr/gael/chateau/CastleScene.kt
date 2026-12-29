@@ -45,7 +45,11 @@ class CastleScene private constructor(ctx: Context) {
         Bitmap.createBitmap(px, 130, 300, Bitmap.Config.ARGB_8888)
     }
 
-    private fun hash(i: Int, salt: Int): Int = ((i * 7919 + salt * 104_729) * 31 ushr 3) and 0xFFFF
+    private fun hash(i: Int, salt: Int): Int {
+        var h = i * 374_761_393 + salt * 668_265_263
+        h = (h xor (h ushr 13)) * 1_274_126_177
+        return (h xor (h ushr 16)) and 0xFFFF
+    }
     private val image = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
     private val fill = Paint().apply { isAntiAlias = false }
     private val dst = RectF()
@@ -202,12 +206,14 @@ class CastleScene private constructor(ctx: Context) {
     }
 
     private fun fog(c: Canvas, u: Float, rows: Float, s: Double, day: Boolean) {
-        val color: Long = if (day) 0x3CE2E8EE else 0x34A9B6CF
-        for (i in 0 until 9) {
-            val y = rows - 100 + i * 11
-            val x = floor(14 * sin(s * 0.12 * (1 + i % 3) + i * 1.9)).toFloat()
-            c.box((x - 20) * u, y * u, 170 * u, (8 + i % 3 * 3) * u, color)
-            c.box((x + 10 + i * 9) * u, (y - 2) * u, 60 * u, 14 * u, color)
+        // Quatre nappes ondulées, de plus en plus denses vers le bas.
+        val color: Long = if (day) 0x44E2E8EE else 0x3AA9B6CF
+        for (i in 0 until 4) {
+            val base = rows - 98 + i * 23
+            for (x in 0 until 130) {
+                val top = floor(base + 5 * sin(x * 0.055 + s * (0.25 + i * 0.08) * (if (i % 2 == 0) 1 else -1) + i * 2.1) + 2 * sin(x * 0.17 + i)).toFloat()
+                c.box(x * u, top * u, u, (rows - top) * u, color)
+            }
         }
     }
 
