@@ -810,8 +810,8 @@ private fun SetupScreen(resumes: Int, go: Go) {
                 Column(Modifier.fillMaxWidth().window().padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Field(trial, "Essaie le clavier ici", Modifier.fillMaxWidth(), single = false) { trial = it }
                     T(
-                        if (google != null) "Correcteur : $google + dictionnaire Château"
-                        else "Correcteur : dictionnaire Château, et celui du téléphone s'il est activé",
+                        if (google != null) "Correcteur : $google + dictionnaire libre de HeliBoard"
+                        else "Correcteur : dictionnaire libre de HeliBoard, et celui du téléphone s'il est activé",
                         color = Pal.Dim,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

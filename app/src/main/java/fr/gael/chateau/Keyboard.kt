@@ -162,6 +162,9 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
 
     /** Dernière correction automatique (tapé, corrigé, séparateur) : un retour arrière l'annule. */
     private var lastFix: Triple<String, String, String>? = null
+
+    /** L'espace vient d'une proposition touchée : un point tapé ensuite la remplace. */
+    private var autoSpace = false
     private val main = Handler(Looper.getMainLooper())
     private val askLater = Runnable { askSystem() }
 
@@ -174,7 +177,11 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
         super.onCreate()
         thread(name = "dictionnaire") {
             val loaded = runCatching {
-                Speller(assets.open("mots.txt").bufferedReader().useLines { l -> l.filter { it.isNotEmpty() }.toList() })
+                Speller(
+                    assets.open("mots.txt").bufferedReader().useLines { l -> l.filter { it.isNotEmpty() }.toList() },
+                    Book(assets.open("connus.txt").use { it.readBytes() }),
+                    Book(assets.open("suites.txt").use { it.readBytes() }),
+                )
             }.getOrNull()
             main.post {
                 speller = loaded
@@ -224,6 +231,7 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
         fixing = helping && KeyboardPrefs.fix(this)
         learned = KeyboardPrefs.learned(this)
         lastFix = null
+        autoSpace = false
         asked = ""
         systemWord = ""
         session?.close()
@@ -261,7 +269,9 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
         val view = board ?: return
         val w = word()
         if (w.isEmpty()) {
-            view.words(emptyList())
+            asked = ""
+            val next = if (helping) upcoming("") else emptyList()
+            view.words(if (next.isEmpty()) emptyList() else listOf(next.getOrNull(1), next[0], next.getOrNull(2)).map { it?.let { s -> Word(s) } })
             return
         }
         if (w != asked) {
@@ -273,6 +283,8 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
         val known = known(w)
         val out = ArrayList<Word>()
         fix?.let { out += Word(it, auto = true) }
+        // Ce qui suit logiquement le mot d'avant passe en premier : « je s » propose « suis ».
+        upcoming(w).forEach { s -> if (out.none { it.text == s }) out += Word(s) }
         val system = if (systemWord == w) systemWords else emptyList()
         val local = speller?.guesses(w).orEmpty().take(4).map { it.word }
         // Mot inconnu : le correcteur du téléphone passe devant ; sinon, nos fins de mots.
@@ -282,6 +294,23 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
         // La meilleure proposition au centre, le mot tapé à gauche s'il est inconnu.
         val side = if (known) out.getOrNull(1) else Word(w, typed = true)
         view.words(listOf(side, out.getOrNull(0), out.getOrNull(if (known) 2 else 1)))
+    }
+
+    /** Les suites probables du mot précédent qui commencent par [start]. */
+    private fun upcoming(start: String): List<String> {
+        val spell = speller ?: return emptyList()
+        val before = currentInputConnection?.getTextBeforeCursor(60 + start.length, 0)?.toString()?.dropLast(start.length) ?: return emptyList()
+        val text = before.trimEnd(' ')
+        val begin = text.isEmpty() || text.last() in ".!?…\n"
+        val list = when {
+            begin -> if (start.isEmpty()) listOf("je", "bonjour", "tu") else return emptyList()
+            before.length == text.length -> return emptyList()
+            else -> spell.next(text.takeLastWhile { it.isLetter() || it == '-' || it == '\'' || it == '’' })
+        }
+        val key = Speller.bare(start.lowercase(Locale.FRENCH))
+        val upper = if (start.isEmpty()) begin && board?.isShifted == true else start[0].isUpperCase()
+        return list.filter { it != start && Speller.bare(it.lowercase(Locale.FRENCH)).startsWith(key) }
+            .map { if (upper) it.replaceFirstChar { c -> c.uppercase(Locale.FRENCH) } else it }
     }
 
     private fun askSystem() {
@@ -315,12 +344,12 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
     fun choose(choice: Word) {
         val ic = currentInputConnection ?: return
         val w = word()
-        if (w.isEmpty()) return
         if (choice.typed) learn(w)
         ic.beginBatchEdit()
-        ic.deleteSurroundingText(w.length, 0)
-        ic.commitText(choice.text + " ", 1)
+        if (w.isNotEmpty()) ic.deleteSurroundingText(w.length, 0)
+        ic.commitText(if (choice.text.endsWith("'")) choice.text else choice.text + " ", 1)
         ic.endBatchEdit()
+        autoSpace = true
         lastFix = null
         lastSpace = 0L
     }
@@ -382,12 +411,22 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
 
     fun type(text: String) {
         lastSpace = 0L
+        val glue = autoSpace && text in setOf(".", ",", "…")
+        autoSpace = false
         if (text in ENDS && finishWord(text)) return
         lastFix = null
+        if (glue && currentInputConnection?.getTextBeforeCursor(1, 0)?.toString() == " ") {
+            currentInputConnection?.deleteSurroundingText(1, 0)
+        }
         currentInputConnection?.commitText(text, 1)
     }
 
     fun space() {
+        if (autoSpace) {
+            // La proposition a déjà mis l'espace : on n'en ajoute pas un deuxième.
+            autoSpace = false
+            if (currentInputConnection?.getTextBeforeCursor(1, 0)?.toString() == " ") return
+        }
         val ic = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
         val before = ic.getTextBeforeCursor(2, 0)
@@ -410,6 +449,7 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
 
     fun delete() {
         lastSpace = 0L
+        autoSpace = false
         if (!undoFix()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
     }
 
@@ -496,6 +536,8 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
         shift = on
         invalidate()
     }
+
+    val isShifted get() = shift
 
     fun words(list: List<Word?>) {
         words = list

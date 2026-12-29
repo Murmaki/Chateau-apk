@@ -1,1 +1,1 @@
-Clavier : correcteur, mots proposés et correction automatique en français.
+Clavier : correction automatique en français, mots proposés et mot suivant deviné, avec les dictionnaires libres de HeliBoard.

@@ -6,7 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpellerTest {
-    private val speller = Speller(File("src/main/assets/mots.txt").readLines().filter { it.isNotEmpty() })
+    private val assets = File("src/main/assets")
+    private val speller = Speller(
+        assets.resolve("mots.txt").readLines().filter { it.isNotEmpty() },
+        Book(assets.resolve("connus.txt").readBytes()), Book(assets.resolve("suites.txt").readBytes()),
+    )
 
     @Test
     fun corrige() {
@@ -23,6 +27,29 @@ class SpellerTest {
     fun laisseTranquille() {
         val fine = listOf("bonjour", "ou", "où", "la", "là", "lune", "Karim", "SMS", "mdr", "ok", "PS5", "on", "et", "xq")
         assertEquals(emptyMap<String, String?>(), fine.associateWith { speller.fix(it) }.filterValues { it != null })
+    }
+
+    @Test
+    fun retrouveTousLesMots() {
+        for (name in listOf("connus.txt", "suites.txt")) {
+            val book = Book(assets.resolve(name).readBytes())
+            assets.resolve(name).readLines().filter { it.isNotEmpty() }.forEach { line ->
+                assertEquals(line.substringAfter('\t', ""), book.find(line.substringBefore('\t')))
+            }
+            assertEquals(null, book.find("zzzzz"))
+            assertEquals(null, book.find("aaaaa"))
+        }
+        // Une conjugaison rare ne doit pas être « corrigée ».
+        assertEquals(null, speller.fix("mangeassions"))
+    }
+
+    @Test
+    fun devineLaSuite() {
+        assertTrue("suis" in speller.next("Je"))
+        assertTrue("nuit" in speller.next("bonne"))
+        assertTrue(speller.next("j'ai").isNotEmpty())
+        assertTrue(speller.next("qu'il").isNotEmpty())
+        assertEquals(emptyList<String>(), speller.next("xqzt"))
     }
 
     @Test

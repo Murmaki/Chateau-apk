@@ -1,3 +1,14 @@
-app/src/main/assets/mots.txt est tiré des données de fréquence de wordfreq (Robyn Speer),
-https://github.com/rspeer/wordfreq, sous licence Creative Commons Attribution-ShareAlike 4.0
-(https://creativecommons.org/licenses/by-sa/4.0/). La liste a été filtrée ; elle reste sous la même licence.
+Dictionnaires du clavier (app/src/main/assets)
+
+mots.txt : données de fréquence de wordfreq (Robyn Speer), https://github.com/rspeer/wordfreq,
+  licence CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Liste filtrée, même licence.
+
+connus.txt : dictionnaire français d'Android (AOSP LatinIME, The Android Open Source Project), tel que
+  fourni par HeliBoard, https://github.com/Helium314/HeliBoard. Licence Apache 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0). Converti en liste triée et filtrée.
+
+suites.txt : paires de mots des dictionnaires expérimentaux de HeliBoard, tirées des corpus de
+  l'université de Leipzig (https://wortschatz.uni-leipzig.de/en/download/), licence CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Filtrées et complétées à la main.
+
+Aucun code de HeliBoard n'est repris.

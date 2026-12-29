@@ -4,26 +4,82 @@ import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.ln
 
-/** Correcteur français embarqué : tout se passe sur le téléphone. [words] va du plus au moins fréquent. */
-class Speller(words: List<String>) {
+/** Grande liste triée, gardée telle quelle en mémoire : « mot » ou « mot<tab>suite » par ligne. */
+class Book(private val data: ByteArray) {
+    /** Ce qui suit le mot, une chaîne vide s'il n'y a rien, ou null si le mot est absent. */
+    fun find(word: String): String? {
+        val key = word.toByteArray()
+        var lo = 0
+        var hi = data.size
+        while (lo < hi) {
+            var start = (lo + hi) ushr 1
+            while (start > lo && data[start - 1] != NL) start--
+            var end = start
+            while (end < data.size && data[end] != NL) end++
+            var tab = start
+            while (tab < end && data[tab] != TAB) tab++
+            val order = compare(key, start, tab)
+            when {
+                order == 0 -> return if (tab < end) String(data, tab + 1, end - tab - 1, Charsets.UTF_8) else ""
+                order < 0 -> hi = start
+                else -> lo = end + 1
+            }
+        }
+        return null
+    }
+
+    private fun compare(key: ByteArray, from: Int, to: Int): Int {
+        val n = minOf(key.size, to - from)
+        for (i in 0 until n) {
+            val d = (key[i].toInt() and 0xFF) - (data[from + i].toInt() and 0xFF)
+            if (d != 0) return d
+        }
+        return key.size - (to - from)
+    }
+
+    private companion object {
+        const val NL = '\n'.code.toByte()
+        const val TAB = '\t'.code.toByte()
+    }
+}
+
+/**
+ * Correcteur français embarqué : tout se passe sur le téléphone.
+ * [lines] va du plus au moins fréquent ; « ! » marque un mot accepté mais jamais proposé.
+ * [extra] : mots plus rares, à ne pas corriger. [pairs] : les suites probables de chaque mot.
+ */
+class Speller(lines: List<String>, private val extra: Book, private val pairs: Book) {
     class Guess(val word: String, val cost: Double, val rank: Int, val completion: Boolean) {
         val score = cost + 0.32 * ln(rank + 20.0) + if (completion) 0.9 else 0.0
     }
 
+    private val words = lines.map { it.removePrefix("!") }
     private val list = words
-    private val rank = HashMap<String, Int>(words.size * 2)
-    private val byFlat = HashMap<String, MutableList<Int>>(words.size * 2)
+    private val muted = lines.filter { it.startsWith("!") }.map { it.drop(1) }.toSet()
+    private val rank = HashMap<String, Int>(lines.size * 2)
+    private val byFlat = HashMap<String, MutableList<Int>>(lines.size * 2)
     private val sorted: List<String>
 
     init {
         words.forEachIndexed { i, w ->
             rank.putIfAbsent(w, i)
+            if (w in muted) return@forEachIndexed
             byFlat.getOrPut(bare(w)) { ArrayList(1) }.add(i)
         }
         sorted = byFlat.keys.sorted()
     }
 
-    fun knows(word: String) = word.lowercase(Locale.FRENCH) in rank
+    fun knows(word: String): Boolean {
+        val w = word.lowercase(Locale.FRENCH)
+        return w in rank || extra.find(w) != null
+    }
+
+    /** Les mots qui suivent le plus souvent [previous] (« j'ai », « bonne »...). */
+    fun next(previous: String): List<String> {
+        val w = previous.lowercase(Locale.FRENCH).replace('’', '\'')
+        val found = pairs.find(w) ?: pairs.find(w.substringAfterLast('\'')) ?: return emptyList()
+        return found.split(' ').filter { it.isNotEmpty() }
+    }
 
     /** Les meilleures propositions, de la plus à la moins probable, sans le mot lui-même. */
     fun guesses(typed: String): List<Guess> {
