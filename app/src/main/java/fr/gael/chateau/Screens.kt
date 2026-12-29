@@ -542,8 +542,6 @@ private fun NotificationsScreen(resumes: Int, go: Go) {
     val ctx = LocalContext.current
     val items = Notifs.items
     val allowed = remember(resumes) { Notifs.allowed(ctx) }
-    var replying by remember { mutableStateOf<String?>(null) }
-    var draft by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().wall().windowInsetsPadding(WindowInsets(0, 0, 0, 0))) {
         Box(Modifier.fillMaxWidth()) {
@@ -575,53 +573,7 @@ private fun NotificationsScreen(resumes: Int, go: Go) {
                 )
             }
             itemsIndexed(items, key = { _, n -> n.key }) { i, n ->
-                Column(Modifier.animateItem().enter(i).fillMaxWidth().window()) {
-                    Row(
-                        Modifier.fillMaxWidth().tap { Notifs.open(ctx, n) }.padding(start = 10.dp, top = 7.dp, bottom = 7.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        val app = Apps.byPackage(n.pkg)
-                        if (n.isMessage) Px(faceOf(n.title), Modifier.size(48.dp))
-                        else if (app != null) AppIcon(app, 46.dp)
-                        else Px(R.drawable.ic_mail, Modifier.size(48.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                T(n.title, Modifier.weight(1f, fill = false), color = Pal.GoldHi, lines = 1)
-                                T(whenText(n.time), color = Pal.Dim, lines = 1)
-                            }
-                            if (n.text.isNotEmpty()) T(n.text, size = 23, lines = 2)
-                        }
-                        if (n.clearable) Box(
-                            Modifier.size(44.dp).tap("Effacer") { Notifs.dismiss(n) }, contentAlignment = Alignment.Center,
-                        ) { Px(R.drawable.ui_close, Modifier.size(21.dp), "Effacer") }
-                    }
-                    if (n.reply != null) {
-                        if (replying == n.key) {
-                            val send: () -> Unit = {
-                                val text = draft.trim()
-                                if (text.isNotEmpty()) {
-                                    if (Notifs.reply(ctx, n, text)) { draft = ""; replying = null }
-                                    else Toast.makeText(ctx, "La réponse n'est pas partie", Toast.LENGTH_LONG).show()
-                                }
-                            }
-                            Row(
-                                Modifier.fillMaxWidth().padding(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Field(draft, "Ta réponse", Modifier.weight(1f), action = ImeAction.Send, onAction = send) { draft = it }
-                                IconBtn(Modifier.size(48.dp), gold = true, onClick = send) { Px(R.drawable.ui_send, Modifier.size(27.dp), "Envoyer") }
-                            }
-                        } else {
-                            T(
-                                "Répondre",
-                                Modifier.tap { draft = ""; replying = n.key }.padding(start = 70.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
-                                color = Pal.Gold, lines = 1,
-                            )
-                        }
-                    }
-                }
+                NotifCard(n, Modifier.animateItem().enter(i))
             }
         }
         Row(
@@ -631,6 +583,61 @@ private fun NotificationsScreen(resumes: Int, go: Go) {
         ) {
             Btn("Accueil", Modifier.weight(1f)) { go(Screen.Home) }
             Btn("Tout éteindre", Modifier.weight(1f), gold = true) { Notifs.dismissAll() }
+        }
+    }
+}
+
+/** Une notification, avec sa réponse directe. */
+@Composable
+fun NotifCard(n: Notif, modifier: Modifier = Modifier, onOpen: () -> Unit = {}) {
+    val ctx = LocalContext.current
+    var replying by remember(n.key) { mutableStateOf(false) }
+    var draft by remember(n.key) { mutableStateOf("") }
+    Column(modifier.fillMaxWidth().window()) {
+        Row(
+            Modifier.fillMaxWidth().tap { Notifs.open(ctx, n); onOpen() }.padding(start = 10.dp, top = 7.dp, bottom = 7.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val app = Apps.byPackage(n.pkg)
+            if (n.isMessage) Px(faceOf(n.title), Modifier.size(48.dp))
+            else if (app != null) AppIcon(app, 46.dp)
+            else Px(R.drawable.ic_mail, Modifier.size(48.dp))
+            Column(Modifier.weight(1f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    T(n.title, Modifier.weight(1f, fill = false), color = Pal.GoldHi, lines = 1)
+                    T(whenText(n.time), color = Pal.Dim, lines = 1)
+                }
+                if (n.text.isNotEmpty()) T(n.text, size = 23, lines = 2)
+            }
+            if (n.clearable) Box(
+                Modifier.size(44.dp).tap("Effacer") { Notifs.dismiss(n) }, contentAlignment = Alignment.Center,
+            ) { Px(R.drawable.ui_close, Modifier.size(21.dp), "Effacer") }
+        }
+        if (n.reply != null) {
+            if (replying) {
+                val send: () -> Unit = {
+                    val text = draft.trim()
+                    if (text.isNotEmpty()) {
+                        if (Notifs.reply(ctx, n, text)) { draft = ""; replying = false }
+                        else Toast.makeText(ctx, "La réponse n'est pas partie", Toast.LENGTH_LONG).show()
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Field(draft, "Ta réponse", Modifier.weight(1f), action = ImeAction.Send, onAction = send) { draft = it }
+                    IconBtn(Modifier.size(48.dp), gold = true, onClick = send) { Px(R.drawable.ui_send, Modifier.size(27.dp), "Envoyer") }
+                }
+            } else {
+                T(
+                    "Répondre",
+                    Modifier.tap { draft = ""; replying = true }.padding(start = 70.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
+                    color = Pal.Gold, lines = 1,
+                )
+            }
         }
     }
 }
@@ -705,6 +712,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
     val live = remember(resumes) { Wallpapers.isLive(ctx) }
     val lock = remember(resumes) { LockService.enabled(ctx) }
     var animated by remember { mutableStateOf(Motion.wanted(ctx)) }
+    var shade by remember { mutableStateOf(LockService.shadeWanted(ctx)) }
     // Le choix du clavier s'ouvre dans une petite fenêtre : on revérifie quand elle se ferme.
     val focused = LocalWindowInfo.current.isWindowFocused
     val keysOn = remember(resumes, focused) { KeyboardPrefs.enabled(ctx) }
@@ -766,6 +774,18 @@ private fun SetupScreen(resumes: Int, go: Go) {
             if (LockService.supported) item {
                 Quest(R.drawable.ic_meteo, "Double appui", "Éteindre l'écran depuis l'accueil", lock) {
                     startSafely(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
+            if (LockService.supported) item {
+                Quest(
+                    R.drawable.ic_cloud, "Volet du château", if (lock) "Il descend quand tu glisses depuis le haut" else "Active Château dans l'accessibilité",
+                    lock && shade, if (lock) (if (shade) "Oui" else "Non") else null,
+                ) {
+                    if (!lock) startSafely(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    else {
+                        shade = !shade
+                        LockService.setShade(ctx, shade)
+                    }
                 }
             }
             item { BannerOptions(resumes) }

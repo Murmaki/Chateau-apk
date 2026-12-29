@@ -377,13 +377,13 @@ private fun Talking(call: LiveCall, other: LiveCall?) {
 }
 
 @Composable
-private fun Tile(icon: Int, label: String, on: Boolean, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+fun Tile(icon: Int, label: String, on: Boolean, modifier: Modifier, enabled: Boolean = true, size: Int = 19, onClick: () -> Unit) {
     Column(
         modifier.height(84.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }.button(on) { if (enabled) onClick() },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
         Px(icon, Modifier.size(33.dp))
-        T(label, size = 19, color = if (on) Pal.OnGold else Pal.Text, lines = 1)
+        T(label, size = size, color = if (on) Pal.OnGold else Pal.Text, lines = 1)
     }
 }
 

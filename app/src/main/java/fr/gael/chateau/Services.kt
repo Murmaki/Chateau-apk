@@ -1,20 +1,34 @@
 package fr.gael.chateau
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.wallpaper.WallpaperService
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.SurfaceHolder
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import androidx.core.content.ContextCompat
 
 /** Fond d'écran vivant. Il ne montre que le nombre de notifications, jamais leur contenu. */
 class CastleWallpaper : WallpaperService() {
@@ -48,6 +62,11 @@ class CastleWallpaper : WallpaperService() {
             stop()
             super.onDestroy()
         }
+
+        /** Donne à Android les couleurs du château : son propre volet peut s'en servir, selon les réglages du téléphone. */
+        override fun onComputeColors(): WallpaperColors? =
+            if (Build.VERSION.SDK_INT < 27) null
+            else WallpaperColors(Color.valueOf(0xFF24327A.toInt()), Color.valueOf(0xFFFFAE52.toInt()), Color.valueOf(0xFF5868A8.toInt()))
 
         private fun stop() {
             shown = false
@@ -100,10 +119,95 @@ object Wallpapers {
     }.getOrDefault(false)
 }
 
-/** Ne sert qu'à éteindre l'écran : ce service n'écoute rien et ne lit rien. */
+/** Éteint l'écran et ouvre le volet du château. Ce service n'écoute rien et ne lit rien de ce qui s'affiche. */
 class LockService : AccessibilityService() {
+    private val main = Handler(Looper.getMainLooper())
+    private var strip: View? = null
+
+    private val events = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            // Jamais sur l'écran verrouillé : les messages y seraient lisibles par tout le monde.
+            place(i.action == Intent.ACTION_USER_PRESENT || (i.action == Intent.ACTION_SCREEN_ON && !locked()))
+        }
+    }
+
     override fun onServiceConnected() {
         instance = this
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching { ContextCompat.registerReceiver(this, events, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
+        place(!locked())
+    }
+
+    private fun locked() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false
+
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        place(!locked())
+    }
+
+    /** Une bande invisible sur la barre du haut attrape le glissement. En paysage, elle disparaît pour laisser jouer. */
+    private fun place(open: Boolean) {
+        val wm = getSystemService(WindowManager::class.java) ?: return
+        strip?.let { runCatching { wm.removeViewImmediate(it) } }
+        strip = null
+        if (!open || !shadeWanted(this) || resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT) return
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val height = if (id > 0) resources.getDimensionPixelSize(id) else (28 * resources.displayMetrics.density).toInt()
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        )
+        p.gravity = Gravity.TOP
+        if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= 30) p.fitInsetsTypes = 0
+        val v = Strip(this)
+        // Appli en plein écran : la bande laisse passer les appuis.
+        if (Build.VERSION.SDK_INT >= 30) v.setOnApplyWindowInsetsListener { view, insets ->
+            val flags = if (insets.isVisible(WindowInsets.Type.statusBars())) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            if (flags != p.flags) {
+                p.flags = flags
+                main.post { if (strip === view) runCatching { wm.updateViewLayout(view, p) } }
+            }
+            insets
+        }
+        if (runCatching { wm.addView(v, p) }.isSuccess) strip = v
+    }
+
+    private inner class Strip(ctx: Context) : View(ctx) {
+        private var from = 0f
+        private var done = false
+
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    from = e.rawY
+                    done = false
+                }
+                MotionEvent.ACTION_MOVE -> if (!done && e.rawY - from > 14 * resources.displayMetrics.density) {
+                    done = true
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    pull()
+                }
+            }
+            return true
+        }
+    }
+
+    /** Premier glissement : le volet du château. Un deuxième, volet ouvert : celui du téléphone. */
+    private fun pull() {
+        if (ShadeActivity.shown) {
+            performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+            return
+        }
+        ShadeActivity.open(this)
+        main.postDelayed({ if (instance === this && !ShadeActivity.seen) performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }, 1_200)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -112,6 +216,9 @@ class LockService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
+        main.removeCallbacksAndMessages(null)
+        runCatching { unregisterReceiver(events) }
+        place(false)
         return super.onUnbind(intent)
     }
 
@@ -125,6 +232,16 @@ class LockService : AccessibilityService() {
             val list = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
             return list.orEmpty().split(":").any { ComponentName.unflattenFromString(it) == me }
         }
+
+        private fun prefs(ctx: Context) = ctx.getSharedPreferences("chateau", Context.MODE_PRIVATE)
+        fun shadeWanted(ctx: Context) = prefs(ctx).getBoolean("volet", true)
+        fun setShade(ctx: Context, on: Boolean) {
+            prefs(ctx).edit().putBoolean("volet", on).apply()
+            instance?.place(on)
+        }
+
+        /** Ouvre le volet d'origine du téléphone. */
+        fun original(): Boolean = instance?.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) == true
 
         fun lock(): Boolean =
             Build.VERSION.SDK_INT >= 28 && instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true

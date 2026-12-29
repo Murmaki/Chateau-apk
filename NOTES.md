@@ -1,1 +1,1 @@
-La herse ne reste plus bloquée après le déverrouillage : elle se lève plus vite, et un appui l'enlève aussitôt. Si Android refuse Château comme appli SMS ou Téléphone, une fenêtre explique comment le débloquer.
+Le volet du château : glisse depuis le haut de l'écran, il remplace celui du téléphone. Il se règle dans Options.
