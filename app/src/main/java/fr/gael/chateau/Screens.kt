@@ -13,8 +13,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,14 +54,17 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -67,12 +74,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 typealias Go = (Screen) -> Unit
 
 @Composable
-fun ChateauApp(screen: Screen, resumes: Int, go: Go) {
+fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, onGateOpen: () -> Unit, go: Go) {
     val density = LocalDensity.current
     // Une très grande taille de texte casserait les cases : on la limite.
     CompositionLocalProvider(
@@ -87,13 +96,14 @@ fun ChateauApp(screen: Screen, resumes: Int, go: Go) {
         }
         Box(Modifier.fillMaxSize().background(Pal.Night)) {
             when (screen) {
-                Screen.Home -> HomeScreen(resumes, go)
+                Screen.Home -> HomeScreen(resumes, visible, gate, go)
                 Screen.Notifications -> NotificationsScreen(resumes, go)
                 Screen.Messages -> MessagesScreen(resumes, go)
                 is Screen.Thread -> ThreadScreen(screen, go)
                 is Screen.Inventory -> InventoryScreen(screen.kind, go)
                 Screen.Setup -> SetupScreen(resumes, go)
             }
+            Gate(gate, onGateOpen)
         }
     }
 }
@@ -106,20 +116,13 @@ private fun whenText(time: Long): String {
 
 // ---------------------------------------------------------------- Château
 
-private val windowsAt = listOf(23 to 42, 49 to 35, 78 to 28, 78 to 42, 102 to 44)
-
-/** Le château : une fenêtre s'allume par notification (cinq au maximum). */
+/** Le château seul, immobile : une fenêtre allumée par notification (cinq au maximum). */
 @Composable
 fun Castle(lit: Int, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().aspectRatio(130f / 96f)) {
-        Px(R.drawable.castle, Modifier.fillMaxSize())
-        Canvas(Modifier.fillMaxSize()) {
-            val u = size.width / 130f
-            windowsAt.forEachIndexed { i, (x, y) ->
-                drawRect(Color(0xFF20274A), Offset((x - 1) * u, (y - 1) * u), Size(5 * u, 7 * u))
-                drawRect(if (i < lit) Pal.Gold else Color(0xFF10162F), Offset(x * u, y * u), Size(3 * u, 5 * u))
-            }
-        }
+    val ctx = LocalContext.current
+    val scene = remember { CastleScene.get(ctx) }
+    Canvas(modifier.fillMaxWidth().aspectRatio(130f / 96f)) {
+        drawIntoCanvas { scene.drawCastle(it.nativeCanvas, 0f, 0f, size.width / 130f, 0L, lit) }
     }
 }
 
@@ -139,7 +142,7 @@ private val slots = listOf(
 )
 
 @Composable
-private fun HomeScreen(resumes: Int, go: Go) {
+private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) {
     val ctx = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var battery by remember { mutableIntStateOf(100) }
@@ -171,10 +174,34 @@ private fun HomeScreen(resumes: Int, go: Go) {
     val notifs = Notifs.items
     val allowed = remember(resumes) { Notifs.allowed(ctx) }
 
-    Px(R.drawable.sky, Modifier.fillMaxSize())
-    Box(Modifier.fillMaxSize()) { Castle(notifs.size, Modifier.align(Alignment.BottomCenter)) }
+    val moving = remember(resumes) { Motion.allowed(ctx) }
 
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
+    // Au déverrouillage, les cases sortent de derrière la lune.
+    val spread = remember { Animatable(1f) }
+    LaunchedEffect(gate) {
+        when (gate) {
+            GateState.Closed -> spread.snapTo(0f)
+            GateState.Rising -> {
+                delay(350)
+                spread.animateTo(1f, tween(550, easing = FastOutSlowInEasing))
+            }
+            GateState.Open -> spread.snapTo(1f)
+        }
+    }
+
+    LivingScene(notifs.size, visible && moving)
+
+    Column(
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = {
+                    if (!LockService.lock() && LockService.supported) {
+                        Toast.makeText(ctx, "Pour verrouiller d'un double appui, active-le dans Options", Toast.LENGTH_SHORT).show()
+                    }
+                })
+            }
+            .windowInsetsPadding(WindowInsets.systemBars),
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -189,21 +216,12 @@ private fun HomeScreen(resumes: Int, go: Go) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val u = maxWidth / 390f
             Box(Modifier.fillMaxWidth().height(u * 378f)) {
-                Px(R.drawable.moon, Modifier.offset(u * 104f, u * 85f).size(u * 182f))
-                Column(
-                    Modifier.offset(u * 104f, u * 85f).size(u * 182f),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    T(SimpleDateFormat("HH:mm", Locale.FRENCH).format(Date(now)), size = 78, color = Color(0xFF10183A), lines = 1)
-                    T(SimpleDateFormat("EEE d MMM", Locale.FRENCH).format(Date(now)), size = 23, color = Color(0xFF10183A), lines = 1)
-                }
                 slots.forEach { slot ->
                     val custom = remember(edits, Apps.all) { Apps.byId(prefs.getString(slot.name, null)) }
                     val pkg = custom?.pkg ?: slot.role?.let { Apps.roles[it] }
                     val badge = if (pkg == null) 0 else notifs.count { it.pkg == pkg }
                     Column(
-                        Modifier.offset(u * (slot.x - 42f), u * (slot.y - 28f)).width(u * 84f)
+                        Modifier.offset(u * (153f + (slot.x - 195f) * spread.value), u * (148f + (slot.y - 176f) * spread.value)).width(u * 84f)
                             .tap(onLong = { editing = slot }) {
                                 val app = custom ?: Apps.byPackage(pkg)
                                 when {
@@ -227,6 +245,15 @@ private fun HomeScreen(resumes: Int, go: Go) {
                         }
                         T(custom?.label ?: slot.name, Modifier.padding(top = 3.dp), size = 19, lines = 1)
                     }
+                }
+                Px(R.drawable.moon, Modifier.offset(u * 104f, u * 85f).size(u * 182f))
+                Column(
+                    Modifier.offset(u * 104f, u * 85f).size(u * 182f),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    T(SimpleDateFormat("HH:mm", Locale.FRENCH).format(Date(now)), size = 78, color = Color(0xFF10183A), lines = 1)
+                    T(SimpleDateFormat("EEE d MMM", Locale.FRENCH).format(Date(now)), size = 23, color = Color(0xFF10183A), lines = 1)
                 }
             }
         }
@@ -288,8 +315,32 @@ private fun Dialogue(
                 T(name, Modifier.weight(1f), color = Pal.GoldHi, lines = 1)
                 if (time.isNotEmpty()) T(time, color = Pal.GoldHi, lines = 1)
             }
-            T(text, size = 24, lines = 2)
+            Typed(text)
         }
+    }
+}
+
+/** Le dernier texte déjà écrit : on ne le retape pas à chaque retour sur l'accueil. */
+private var lastTyped = ""
+
+/** Le texte s'écrit lettre par lettre, comme un dialogue de RPG. */
+@Composable
+private fun Typed(text: String) {
+    val ctx = LocalContext.current
+    var count by remember(text) {
+        mutableIntStateOf(if (text == lastTyped || !Motion.allowed(ctx)) text.length else 0)
+    }
+    LaunchedEffect(text) {
+        while (count < text.length) {
+            delay(24)
+            count++
+        }
+        lastTyped = text
+    }
+    Box {
+        // Invisible, mais garde la hauteur finale du cadre.
+        T(text, size = 24, color = Color.Transparent, lines = 2)
+        T(text.take(count), Modifier.clearAndSetSemantics { }, size = 24, lines = 2)
     }
 }
 
@@ -638,6 +689,10 @@ private fun InventoryScreen(start: Kind?, go: Go) {
 private fun SetupScreen(resumes: Int, go: Go) {
     val ctx = LocalContext.current
     var asked by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val live = remember(resumes) { Wallpapers.isLive(ctx) }
+    val lock = remember(resumes) { LockService.enabled(ctx) }
+    var animated by remember { mutableStateOf(Motion.wanted(ctx)) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         asked++
         SmsStore.observe(ctx)
@@ -677,7 +732,32 @@ private fun SetupScreen(resumes: Int, go: Go) {
                     ask.launch(arrayOf(Manifest.permission.READ_CONTACTS))
                 }
             }
-            if (!notifs || !sms) item {
+            item {
+                Quest(R.drawable.ic_galerie, "Fond animé", "Choisis « Accueil et verrouillage »", live) { Wallpapers.chooseLive(ctx) }
+            }
+            if (LockService.supported) item {
+                Quest(R.drawable.ic_meteo, "Double appui", "Éteindre l'écran depuis l'accueil", lock) {
+                    startSafely(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
+            item {
+                Quest(R.drawable.ic_horloge, "Animations", "Coupées aussi en économie d'énergie", animated, if (animated) "Oui" else "Non") {
+                    animated = !animated
+                    Motion.set(ctx, animated)
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().window().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    T("Le fond animé ne marche pas sur l'écran verrouillé ? Mets une image fixe du château à la place.")
+                    Btn("Image fixe", Modifier.fillMaxWidth()) {
+                        scope.launch {
+                            val ok = withContext(Dispatchers.Default) { Wallpapers.setStillLock(ctx.applicationContext) }
+                            Toast.makeText(ctx, if (ok) "C'est fait" else "Le téléphone a refusé l'image", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            if (!notifs || !sms || !lock) item {
                 Column(Modifier.fillMaxWidth().window().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     T("Android bloque une ligne ?", color = Pal.GoldHi, size = 24)
                     T("C'est normal pour un APK installé à la main. Ouvre la fiche de l'appli, touche les trois points en haut à droite, puis « Autoriser les paramètres restreints ».")
@@ -692,7 +772,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
 }
 
 @Composable
-private fun Quest(sprite: Int, title: String, text: String, done: Boolean, onClick: () -> Unit) {
+private fun Quest(sprite: Int, title: String, text: String, done: Boolean, state: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().window().tap(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -703,6 +783,6 @@ private fun Quest(sprite: Int, title: String, text: String, done: Boolean, onCli
             T(title, size = 25, color = Pal.GoldHi, lines = 1)
             T(text, lines = 2)
         }
-        T(if (done) "Fait" else "À faire", color = if (done) Pal.Dim else Pal.Gold, lines = 1)
+        T(state ?: if (done) "Fait" else "À faire", color = if (done) Pal.Dim else Pal.Gold, lines = 1)
     }
 }

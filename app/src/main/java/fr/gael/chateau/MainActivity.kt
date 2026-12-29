@@ -1,11 +1,15 @@
 package fr.gael.chateau
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -37,6 +41,34 @@ class MainActivity : ComponentActivity() {
     private var resumes by mutableIntStateOf(0)
     private var loading: Job? = null
 
+    /** L'accueil est visible : les animations tournent seulement dans ce cas. */
+    private var visible by mutableStateOf(false)
+    private var gate by mutableStateOf(GateState.Open)
+    private var front = false
+    private var leftAt = 0L
+    private val main = Handler(Looper.getMainLooper())
+
+    private val screenEvents = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    // L'écran s'éteint juste après la mise en pause : on tolère un petit délai.
+                    val wasHere = front || SystemClock.uptimeMillis() - leftAt < 2_000
+                    if (wasHere && screen == Screen.Home && Motion.allowed(this@MainActivity)) gate = GateState.Closed
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    raiseGate()
+                    // Le téléphone s'est ouvert sur une autre appli : pas de herse au retour.
+                    main.postDelayed({ if (!front && gate != GateState.Open) gate = GateState.Open }, 1_000)
+                }
+            }
+        }
+    }
+
+    private fun raiseGate() {
+        if (gate == GateState.Closed && front) gate = GateState.Rising
+    }
+
     private val packages = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = loadApps()
     }
@@ -51,6 +83,11 @@ class MainActivity : ComponentActivity() {
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(this, packages, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        val events = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(this, screenEvents, events, ContextCompat.RECEIVER_NOT_EXPORTED)
         loadApps()
 
         val prefs = getSharedPreferences("chateau", Context.MODE_PRIVATE)
@@ -58,13 +95,33 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putBoolean("deja_ouvert", true).apply()
             screen = Screen.Setup
         }
-        setContent { ChateauApp(screen, resumes) { screen = it } }
+        setContent {
+            ChateauApp(screen, resumes, visible, gate, onGateOpen = { gate = GateState.Open }) { screen = it }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         SmsStore.observe(this)
         resumes++
+        front = true
+        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) raiseGate()
+    }
+
+    override fun onPause() {
+        front = false
+        leftAt = SystemClock.uptimeMillis()
+        super.onPause()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -74,6 +131,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         unregisterReceiver(packages)
+        unregisterReceiver(screenEvents)
+        main.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
