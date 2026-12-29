@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.provider.Settings
 import android.text.format.DateUtils
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -693,6 +695,13 @@ private fun SetupScreen(resumes: Int, go: Go) {
     val live = remember(resumes) { Wallpapers.isLive(ctx) }
     val lock = remember(resumes) { LockService.enabled(ctx) }
     var animated by remember { mutableStateOf(Motion.wanted(ctx)) }
+    // Le choix du clavier s'ouvre dans une petite fenêtre : on revérifie quand elle se ferme.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val keysOn = remember(resumes, focused) { KeyboardPrefs.enabled(ctx) }
+    val keysUsed = remember(resumes, focused) { KeyboardPrefs.selected(ctx) }
+    var sound by remember { mutableStateOf(KeyboardPrefs.sound(ctx)) }
+    var buzz by remember { mutableStateOf(KeyboardPrefs.buzz(ctx)) }
+    var trial by remember { mutableStateOf("") }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         asked++
         SmsStore.observe(ctx)
@@ -738,6 +747,30 @@ private fun SetupScreen(resumes: Int, go: Go) {
             if (LockService.supported) item {
                 Quest(R.drawable.ic_meteo, "Double appui", "Éteindre l'écran depuis l'accueil", lock) {
                     startSafely(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
+            item {
+                Quest(
+                    R.drawable.ic_calcul, "Clavier",
+                    if (keysOn) "Choisir le clavier Château" else "D'abord, l'activer dans la liste", keysUsed,
+                ) {
+                    if (keysOn) ctx.getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+                    else startSafely(ctx, Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                }
+            }
+            if (keysOn) item {
+                Column(Modifier.fillMaxWidth().window().padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Field(trial, "Essaie le clavier ici", Modifier.fillMaxWidth(), single = false) { trial = it }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Btn(if (buzz) "Vibration : oui" else "Vibration : non", Modifier.weight(1f), size = 21, height = 44.dp) {
+                            buzz = !buzz
+                            KeyboardPrefs.setBuzz(ctx, buzz)
+                        }
+                        Btn(if (sound) "Son : oui" else "Son : non", Modifier.weight(1f), size = 21, height = 44.dp) {
+                            sound = !sound
+                            KeyboardPrefs.setSound(ctx, sound)
+                        }
+                    }
                 }
             }
             item {

@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putBoolean("deja_ouvert", true).apply()
             screen = Screen.Setup
         }
+        if (intent.getBooleanExtra("options", false)) screen = Screen.Setup
         setContent {
             ChateauApp(screen, resumes, onScreen, gate, onGateOpen = { gate = GateState.Open }) { screen = it }
         }
@@ -126,7 +127,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.hasCategory(Intent.CATEGORY_HOME)) screen = Screen.Home
+        if (intent.getBooleanExtra("options", false)) screen = Screen.Setup
+        else if (intent.hasCategory(Intent.CATEGORY_HOME)) screen = Screen.Home
     }
 
     override fun onDestroy() {

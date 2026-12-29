@@ -4,4 +4,6 @@
     <string name="wallpaper_text">Une fenêtre s\'allume à chaque notification</string>
     <string name="lock_name">Château : double appui pour verrouiller</string>
     <string name="lock_text">Sert uniquement à éteindre l\'écran quand tu touches deux fois l\'accueil. Château ne lit rien de ce qui s\'affiche à l\'écran.</string>
+    <string name="keyboard_name">Clavier Château</string>
+    <string name="keyboard_subtype">Français (AZERTY)</string>
 </resources>
