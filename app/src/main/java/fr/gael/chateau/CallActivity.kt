@@ -8,6 +8,8 @@ import android.content.Intent
 import android.graphics.Color as AColor
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.telecom.Call as LiveCall
 import android.telecom.CallAudioState
 import android.telecom.TelecomManager
@@ -163,6 +165,7 @@ private fun Visitor(call: LiveCall, other: LiveCall?) {
     val pull = remember(call) { Animatable(0f) }
     var done by remember(call) { mutableStateOf(false) }
     var texts by remember(call) { mutableStateOf(false) }
+    val finger = remember(call) { floatArrayOf(0f) }
     val reach = with(LocalDensity.current) { 96.dp.toPx() }
     val number = remember(call, Calls.version) { Calls.number(call) }
 
@@ -171,6 +174,15 @@ private fun Visitor(call: LiveCall, other: LiveCall?) {
         done = true
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         if (open) Calls.answer(call) else Calls.refuse(call)
+    }
+
+    // Si Android n'a pas pris la commande, la herse redevient utilisable.
+    LaunchedEffect(done) {
+        if (done) {
+            delay(2_500)
+            pull.snapTo(0f)
+            done = false
+        }
     }
 
     Herse { (-pull.value / reach).coerceIn(0f, 1f) * 0.45f }
@@ -196,17 +208,20 @@ private fun Visitor(call: LiveCall, other: LiveCall?) {
                 }
                 .pointerInput(call) {
                     detectVerticalDragGestures(
+                        onDragStart = { finger[0] = 0f },
                         onDragEnd = {
                             when {
-                                pull.value <= -reach * 0.85f -> finish(true)
-                                pull.value >= reach * 0.85f -> finish(false)
+                                finger[0] <= -reach * 0.85f -> finish(true)
+                                finger[0] >= reach * 0.85f -> finish(false)
                                 else -> scope.launch { pull.animateTo(0f, tween(160)) }
                             }
                         },
                         onDragCancel = { scope.launch { pull.animateTo(0f, tween(160)) } },
                     ) { change, dy ->
                         change.consume()
-                        if (!done) scope.launch { pull.snapTo((pull.value + dy).coerceIn(-reach, reach)) }
+                        finger[0] = (finger[0] + dy).coerceIn(-reach, reach)
+                        val to = finger[0]
+                        if (!done) scope.launch { pull.snapTo(to) }
                     }
                 },
             contentAlignment = Alignment.Center,
@@ -227,7 +242,7 @@ private fun Visitor(call: LiveCall, other: LiveCall?) {
                 val app = ctx.applicationContext
                 thread {
                     val ok = SmsStore.send(app, number, text)
-                    view.post { Toast.makeText(app, if (ok) "Message envoyé" else "Message non envoyé", Toast.LENGTH_LONG).show() }
+                    Handler(Looper.getMainLooper()).post { Toast.makeText(app, if (ok) "Message envoyé" else "Message non envoyé", Toast.LENGTH_LONG).show() }
                 }
             }
         },
@@ -239,6 +254,7 @@ private fun Visitor(call: LiveCall, other: LiveCall?) {
 @Composable
 private fun ChooseSim(call: LiveCall) {
     val ctx = LocalContext.current
+    val view = LocalView.current
     val telecom = remember { ctx.getSystemService(TelecomManager::class.java) }
     val sims = remember(call) { runCatching { telecom?.callCapablePhoneAccounts }.getOrNull().orEmpty() }
     var chosen by remember(call) { mutableStateOf(false) }
@@ -252,7 +268,10 @@ private fun ChooseSim(call: LiveCall) {
                 Calls.tryTo { call.phoneAccountSelected(handle, false) }
             }
         } + Choice("Annuler", danger = true) { Calls.refuse(call) },
-    ) { if (!chosen) Calls.refuse(call) }
+    ) {
+        // Le menu se ferme juste avant de lancer le choix : on attend de savoir si une carte a été prise.
+        view.post { if (!chosen) Calls.refuse(call) }
+    }
 }
 
 private fun clock(ms: Long): String {
