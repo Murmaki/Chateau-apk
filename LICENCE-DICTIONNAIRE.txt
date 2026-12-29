@@ -1,0 +1,3 @@
+app/src/main/assets/mots.txt est tiré des données de fréquence de wordfreq (Robyn Speer),
+https://github.com/rspeer/wordfreq, sous licence Creative Commons Attribution-ShareAlike 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/). La liste a été filtrée ; elle reste sous la même licence.

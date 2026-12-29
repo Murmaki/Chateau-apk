@@ -25,6 +25,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.view.textservice.SentenceSuggestionsInfo
+import android.view.textservice.SpellCheckerSession
+import android.view.textservice.SuggestionsInfo
+import android.view.textservice.TextInfo
+import android.view.textservice.TextServicesManager
+import java.util.Locale
+import kotlin.concurrent.thread
 import kotlin.math.min
 
 object KeyboardPrefs {
@@ -35,6 +42,25 @@ object KeyboardPrefs {
     fun buzz(ctx: Context) = prefs(ctx).getBoolean("vibration", true)
     fun setBuzz(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("vibration", on).apply()
 
+    fun fix(ctx: Context) = prefs(ctx).getBoolean("correction", true)
+    fun setFix(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("correction", on).apply()
+
+    /** Les mots que tu as imposés au correcteur. Ils restent sur le téléphone. */
+    fun learned(ctx: Context): Set<String> = prefs(ctx).getStringSet("mots", null).orEmpty().toSet()
+    fun learn(ctx: Context, word: String) =
+        prefs(ctx).edit().putStringSet("mots", (learned(ctx) + word.lowercase(Locale.FRENCH)).toList().takeLast(2_000).toSet()).apply()
+    fun forget(ctx: Context) = prefs(ctx).edit().remove("mots").apply()
+
+    /** Nom du correcteur du téléphone (souvent celui de Google), s'il est connu. */
+    fun systemSpeller(ctx: Context): String? {
+        if (Build.VERSION.SDK_INT < 31) return null
+        return runCatching {
+            val manager = ctx.getSystemService(TextServicesManager::class.java)
+            if (manager?.isSpellCheckerEnabled != true) null
+            else manager.currentSpellCheckerInfo?.loadLabel(ctx.packageManager)?.toString()
+        }.getOrNull()
+    }
+
     fun enabled(ctx: Context): Boolean =
         ctx.getSystemService(InputMethodManager::class.java)
             ?.enabledInputMethodList.orEmpty().any { it.packageName == ctx.packageName }
@@ -44,7 +70,7 @@ object KeyboardPrefs {
             .orEmpty().startsWith(ctx.packageName + "/")
 }
 
-enum class Act { Type, Shift, Delete, Enter, Space, Letters, Symbols, More, Emoji, Prev, Next, Switch, Setup }
+enum class Act { Type, Shift, Delete, Enter, Space, Letters, Symbols, More, Emoji, Prev, Next, Switch, Setup, Word }
 
 class Key(val text: String, val act: Act = Act.Type, val weight: Float = 1f, val hint: String = "", val alts: List<String> = emptyList()) {
     val box = RectF()
@@ -73,7 +99,7 @@ private object Layouts {
     )
 
     val top = listOf(
-        Key("", Act.Setup, 1f), Key("", Act.Space, 6f), Key("", Act.Switch, 1f),
+        Key("", Act.Setup, 1.1f), Key("0", Act.Word, 2f), Key("1", Act.Word, 2f), Key("2", Act.Word, 2f), Key("", Act.Switch, 1.1f),
     )
 
     val abc = listOf(
@@ -116,7 +142,29 @@ private object Layouts {
     )
 }
 
-class CastleKeyboard : InputMethodService() {
+/** Une proposition au-dessus des touches. [auto] : elle sera appliquée à l'espace. [typed] : le mot tel quel. */
+class Word(val text: String, val auto: Boolean = false, val typed: Boolean = false)
+
+class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSessionListener {
+    private var speller: Speller? = null
+    private var learned: Set<String> = emptySet()
+    private var session: SpellCheckerSession? = null
+
+    /** Champ où l'on peut proposer des mots : ni mot de passe, ni adresse. */
+    private var helping = false
+    private var fixing = true
+    private var privateField = false
+    private var asked = ""
+    private var systemWord = ""
+    private var systemKnows = false
+    private var systemSure = false
+    private var systemWords: List<String> = emptyList()
+
+    /** Dernière correction automatique (tapé, corrigé, séparateur) : un retour arrière l'annule. */
+    private var lastFix: Triple<String, String, String>? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val askLater = Runnable { askSystem() }
+
     private var board: KeyboardView? = null
     private var sounds: SoundPool? = null
     private var tick = 0
@@ -124,6 +172,15 @@ class CastleKeyboard : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        thread(name = "dictionnaire") {
+            val loaded = runCatching {
+                Speller(assets.open("mots.txt").bufferedReader().useLines { l -> l.filter { it.isNotEmpty() }.toList() })
+            }.getOrNull()
+            main.post {
+                speller = loaded
+                suggest()
+            }
+        }
         sounds = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -134,6 +191,9 @@ class CastleKeyboard : InputMethodService() {
     override fun onDestroy() {
         sounds?.release()
         sounds = null
+        session?.close()
+        session = null
+        main.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -151,17 +211,161 @@ class CastleKeyboard : InputMethodService() {
         val kind = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
         val digits = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE || kind == InputType.TYPE_CLASS_DATETIME
         board?.start(digits, KeyboardPrefs.sound(this), KeyboardPrefs.buzz(this))
+        startHelp(info)
         autoCaps()
+    }
+
+    private fun startHelp(info: EditorInfo?) {
+        val type = info?.inputType ?: 0
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        helping = type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+            type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0 && variation !in NO_HELP
+        privateField = (info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        fixing = helping && KeyboardPrefs.fix(this)
+        learned = KeyboardPrefs.learned(this)
+        lastFix = null
+        asked = ""
+        systemWord = ""
+        session?.close()
+        session = if (!helping) null else runCatching {
+            getSystemService(TextServicesManager::class.java)?.newSpellCheckerSession(null, Locale.FRENCH, this, false)
+        }.getOrNull()
+        suggest()
+    }
+
+    // ------------------------------------------------------------ Correction
+
+    /** Le mot en cours, juste avant le curseur. */
+    private fun word(): String {
+        if (!helping) return ""
+        val before = currentInputConnection?.getTextBeforeCursor(40, 0) ?: return ""
+        return before.toString().takeLastWhile { it.isLetter() || it == '-' }
+    }
+
+    private fun known(w: String) =
+        w.lowercase(Locale.FRENCH) in learned || speller?.knows(w) == true || (systemWord == w && systemKnows)
+
+    private fun fixFor(w: String): String? {
+        if (!fixing || w.length < 2 || known(w)) return null
+        if (w.drop(1).any { it.isUpperCase() }) return null
+        // Une majuscule en milieu de phrase est sûrement un nom propre.
+        if (w[0].isUpperCase()) {
+            val start = currentInputConnection?.getTextBeforeCursor(w.length + 3, 0)?.dropLast(w.length)?.toString().orEmpty().trimEnd(' ')
+            if (start.isNotEmpty() && start.last() !in ".!?…\n") return null
+        }
+        speller?.fix(w)?.let { return it }
+        return if (systemWord == w && systemSure) systemWords.firstOrNull()?.let { Speller.likeCase(w, it) } else null
+    }
+
+    private fun suggest() {
+        val view = board ?: return
+        val w = word()
+        if (w.isEmpty()) {
+            view.words(emptyList())
+            return
+        }
+        if (w != asked) {
+            asked = w
+            main.removeCallbacks(askLater)
+            if (session != null && w.length >= 2) main.postDelayed(askLater, 90)
+        }
+        val fix = fixFor(w)
+        val known = known(w)
+        val out = ArrayList<Word>()
+        fix?.let { out += Word(it, auto = true) }
+        val system = if (systemWord == w) systemWords else emptyList()
+        val local = speller?.guesses(w).orEmpty().take(4).map { it.word }
+        // Mot inconnu : le correcteur du téléphone passe devant ; sinon, nos fins de mots.
+        (if (known) local + system else system + local).map { Speller.likeCase(w, it) }.forEach { s ->
+            if (s != w && out.none { it.text == s }) out += Word(s)
+        }
+        // La meilleure proposition au centre, le mot tapé à gauche s'il est inconnu.
+        val side = if (known) out.getOrNull(1) else Word(w, typed = true)
+        view.words(listOf(side, out.getOrNull(0), out.getOrNull(if (known) 2 else 1)))
+    }
+
+    private fun askSystem() {
+        val w = asked
+        if (w.isEmpty()) return
+        runCatching { session?.getSentenceSuggestions(arrayOf(TextInfo(w, 1, w.hashCode())), 3) }
+    }
+
+    override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {
+        val sentence = results?.firstOrNull() ?: return
+        if (sentence.suggestionsCount == 0) return
+        val info = sentence.getSuggestionsInfoAt(0) ?: return
+        if (asked.isEmpty() || info.cookie != 1 || info.sequence != asked.hashCode()) return
+        systemWord = asked
+        systemKnows = info.suggestionsAttributes and SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY != 0
+        systemSure = info.suggestionsAttributes and SuggestionsInfo.RESULT_ATTR_HAS_RECOMMENDED_SUGGESTIONS != 0
+        systemWords = (0 until info.suggestionsCount.coerceAtLeast(0)).mapNotNull { info.getSuggestionAt(it) }.filter { it.isNotBlank() }
+        suggest()
+    }
+
+    @Deprecated("Ancienne méthode d'Android, non utilisée")
+    override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) = Unit
+
+    private fun learn(w: String) {
+        if (privateField || w.length < 2) return
+        KeyboardPrefs.learn(this, w)
+        learned = KeyboardPrefs.learned(this)
+    }
+
+    /** Une proposition touchée remplace le mot en cours. */
+    fun choose(choice: Word) {
+        val ic = currentInputConnection ?: return
+        val w = word()
+        if (w.isEmpty()) return
+        if (choice.typed) learn(w)
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(w.length, 0)
+        ic.commitText(choice.text + " ", 1)
+        ic.endBatchEdit()
+        lastFix = null
+        lastSpace = 0L
+    }
+
+    /** Corrige le mot qui vient de se finir, puis écrit [after]. Renvoie false s'il n'y a rien à corriger. */
+    private fun finishWord(after: String): Boolean {
+        lastFix = null
+        val ic = currentInputConnection ?: return false
+        val w = word()
+        if (w.isEmpty() || !ic.getSelectedText(0).isNullOrEmpty()) return false
+        val fix = fixFor(w) ?: return false
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(w.length, 0)
+        ic.commitText(fix + after, 1)
+        ic.endBatchEdit()
+        lastFix = Triple(w, fix, after)
+        return true
+    }
+
+    private fun undoFix(): Boolean {
+        val (typed, fixed, after) = lastFix ?: return false
+        lastFix = null
+        val ic = currentInputConnection ?: return false
+        val written = fixed + after
+        if (ic.getTextBeforeCursor(written.length, 0)?.toString() != written) return false
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(written.length, 0)
+        ic.commitText(typed + after, 1)
+        ic.endBatchEdit()
+        learn(typed)
+        return true
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         board?.cancel()
+        session?.close()
+        session = null
+        main.removeCallbacks(askLater)
         super.onFinishInputView(finishingInput)
     }
 
     override fun onUpdateSelection(oldStart: Int, oldEnd: Int, newStart: Int, newEnd: Int, candStart: Int, candEnd: Int) {
         super.onUpdateSelection(oldStart, oldEnd, newStart, newEnd, candStart, candEnd)
         autoCaps()
+        suggest()
     }
 
     /** Majuscule automatique en début de phrase, si le champ le demande. */
@@ -178,6 +382,8 @@ class CastleKeyboard : InputMethodService() {
 
     fun type(text: String) {
         lastSpace = 0L
+        if (text in ENDS && finishWord(text)) return
+        lastFix = null
         currentInputConnection?.commitText(text, 1)
     }
 
@@ -197,12 +403,15 @@ class CastleKeyboard : InputMethodService() {
             ic.endBatchEdit()
             lastSpace = 0L
         } else {
-            ic.commitText(" ", 1)
+            if (!finishWord(" ")) ic.commitText(" ", 1)
             lastSpace = now
         }
     }
 
-    fun delete() = sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    fun delete() {
+        lastSpace = 0L
+        if (!undoFix()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    }
 
     fun enter() {
         val options = currentInputEditorInfo?.imeOptions ?: 0
@@ -221,6 +430,16 @@ class CastleKeyboard : InputMethodService() {
         requestHideSelf(0)
         startSafely(this, Intent(this, MainActivity::class.java).putExtra("options", true))
     }
+
+    private companion object {
+        val ENDS = setOf(".", ",", "!", "?", ";", ":", "…")
+        val NO_HELP = setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_FILTER,
+        )
+    }
 }
 
 class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
@@ -237,6 +456,7 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
     }
 
     private var rows: List<List<Key>> = emptyList()
+    private var words: List<Word?> = emptyList()
     private var page = Act.Letters
     private var emojiPage = 0
     private var shift = false
@@ -276,6 +496,13 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
         shift = on
         invalidate()
     }
+
+    fun words(list: List<Word?>) {
+        words = list
+        invalidate()
+    }
+
+    private fun wordOf(k: Key): Word? = if (k.act == Act.Word) words.getOrNull(k.text.toInt()) else null
 
     fun cancel() {
         main.removeCallbacks(hold)
@@ -343,7 +570,7 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
     private fun keyAt(x: Float, y: Float): Key? {
         val px = x.coerceIn(5 * dp, width - 5 * dp)
         val py = y.coerceIn(0f, topHeight + rowHeight * 4 - 1)
-        return rows.flatten().firstOrNull { it.box.contains(px, py) }?.takeIf { it !== Layouts.top[1] }
+        return rows.flatten().firstOrNull { it.box.contains(px, py) }?.takeIf { it.act != Act.Word || wordOf(it) != null }
     }
 
     private fun press(x: Float, y: Float) {
@@ -447,6 +674,7 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
             Act.Next -> { emojiPage = (emojiPage + 1) % Layouts.emojiPages; show(Act.Emoji) }
             Act.Switch -> ime.nextKeyboard()
             Act.Setup -> ime.openOptions()
+            Act.Word -> wordOf(k)?.let { ime.choose(it) }
         }
     }
 
@@ -458,8 +686,8 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
     override fun onDraw(c: Canvas) {
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), wall)
         box(c, 0f, 0f, width.toFloat(), 2 * dp, SLOT_HI)
-        rows.flatten().forEach { if (it !== Layouts.top[1]) drawKey(c, it) }
-        label(c, "Château", width / 2f, topHeight / 2, 20f, GOLD_HI)
+        rows.flatten().forEach { if (it.act == Act.Word) drawWord(c, it) else drawKey(c, it) }
+        if (words.all { it == null }) label(c, "Château", width / 2f, topHeight / 2, 20f, GOLD_HI)
         if (popup.isNotEmpty()) drawPopup(c)
     }
 
@@ -472,6 +700,18 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
         ink.textSize = size * dp
         ink.color = color
         c.drawText(s, x, y - (ink.ascent() + ink.descent()) / 2, ink)
+    }
+
+    private fun drawWord(c: Canvas, k: Key) {
+        val word = wordOf(k) ?: return
+        val b = k.box
+        val gap = 3 * dp
+        if (k === pressed) box(c, b.left + gap, 6 * dp, b.right - gap, b.bottom - 4 * dp, PICK)
+        if (word.auto) box(c, b.left + 3 * gap, b.bottom - 7 * dp, b.right - 3 * gap, b.bottom - 5 * dp, GOLD)
+        val text = if (word.typed) "« ${word.text} »" else word.text
+        ink.textSize = 23 * dp
+        val size = 23f * min(1f, (b.width() - 2 * gap) / ink.measureText(text).coerceAtLeast(1f))
+        label(c, text, b.centerX(), topHeight / 2, size.coerceAtLeast(12f), if (word.auto) GOLD_HI else if (word.typed) DIM else TEXT)
     }
 
     private fun drawKey(c: Canvas, k: Key) {

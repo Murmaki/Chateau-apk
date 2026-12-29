@@ -748,6 +748,8 @@ private fun SetupScreen(resumes: Int, go: Go) {
     var sound by remember { mutableStateOf(KeyboardPrefs.sound(ctx)) }
     var buzz by remember { mutableStateOf(KeyboardPrefs.buzz(ctx)) }
     var trial by remember { mutableStateOf("") }
+    var fix by remember { mutableStateOf(KeyboardPrefs.fix(ctx)) }
+    val google = remember(resumes) { KeyboardPrefs.systemSpeller(ctx) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         asked++
         SmsStore.observe(ctx)
@@ -807,6 +809,21 @@ private fun SetupScreen(resumes: Int, go: Go) {
             if (keysOn) item {
                 Column(Modifier.fillMaxWidth().window().padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Field(trial, "Essaie le clavier ici", Modifier.fillMaxWidth(), single = false) { trial = it }
+                    T(
+                        if (google != null) "Correcteur : $google + dictionnaire Château"
+                        else "Correcteur : dictionnaire Château, et celui du téléphone s'il est activé",
+                        color = Pal.Dim,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Btn(if (fix) "Correction : oui" else "Correction : non", Modifier.weight(1f), size = 21, height = 44.dp) {
+                            fix = !fix
+                            KeyboardPrefs.setFix(ctx, fix)
+                        }
+                        Btn("Oublier mes mots", Modifier.weight(1f), size = 21, height = 44.dp) {
+                            KeyboardPrefs.forget(ctx)
+                            Toast.makeText(ctx, "Mots appris effacés", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Btn(if (buzz) "Vibration : oui" else "Vibration : non", Modifier.weight(1f), size = 21, height = 44.dp) {
                             buzz = !buzz
