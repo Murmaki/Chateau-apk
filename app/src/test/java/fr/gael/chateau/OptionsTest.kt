@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +31,26 @@ class OptionsTest {
         val win = runCatching { rule.onNode(hasText(window)).assertIsDisplayed() }.isSuccess
         val root = rule.onRoot().fetchSemanticsNode().size
         org.junit.Assert.assertTrue("root=$root ligne=$shown $at", win)
+    }
+
+    private fun words() = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Text), useUnmergedTree = true)
+        .fetchSemanticsNodes().joinToString("|") { n -> n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("").take(26) }
+
+    @Test
+    fun essai() {
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1_500)
+        val a = words()
+        rule.onNode(hasText("Animations")).performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        val b = words()
+        rule.onNode(hasText("Appli SMS")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        rule.mainClock.advanceTimeBy(1_000)
+        val c = words()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        val d = words()
+        org.junit.Assert.fail("\nA=$a\nB=${b == a}\nC=${c == b} D=${d == c}\nD=$d")
     }
 
     @Test
