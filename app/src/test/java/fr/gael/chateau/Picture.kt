@@ -14,5 +14,6 @@ fun picture(activity: Activity, name: String) {
     activity.runOnUiThread { view.draw(Canvas(b)) }
     val out = ByteArrayOutputStream()
     Bitmap.createScaledBitmap(b, 540, 540 * b.height / b.width, true).compress(Bitmap.CompressFormat.JPEG, 75, out)
-    println("IMAGE $name " + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+    // En petits morceaux : GitHub jette les lignes trop longues.
+    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP).chunked(4_000).forEachIndexed { i, part -> println("IMAGE $name $i $part") }
 }
