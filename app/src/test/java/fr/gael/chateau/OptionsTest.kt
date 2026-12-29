@@ -42,4 +42,18 @@ class OptionsTest {
 
     @Test
     fun ecranAppel() = touch("Écran d'appel", "Château, ton appli Téléphone ?")
+
+    @Test
+    fun volet() {
+        rule.waitForIdle()
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Volet du château"))
+        rule.onNode(hasText("Volet du château")).performClick()
+        rule.waitForIdle()
+        picture(rule.activity, "aide")
+        rule.onNode(hasText("1. Ouvrir l'accessibilité")).assertIsDisplayed()
+        rule.onNode(hasText("Voir le volet")).performClick()
+        rule.waitForIdle()
+        val next = org.robolectric.Shadows.shadowOf(rule.activity).nextStartedActivity
+        org.junit.Assert.assertEquals(ShadeActivity::class.java.name, next?.component?.className)
+    }
 }

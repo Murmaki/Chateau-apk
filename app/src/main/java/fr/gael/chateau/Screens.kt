@@ -123,6 +123,12 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
             }
             Dissolve(screen, back)
             if (screen == Screen.Home || screen == Screen.Setup) UpdateDialog()
+            // Une seule fois : sans cette autorisation, le geste du haut ouvre toujours le volet du téléphone.
+            var tell by remember { mutableStateOf(LockService.supported && !LockService.enabled(ctx) && LockService.shadeWanted(ctx) && !ShadeHelpSeen.get(ctx)) }
+            if (tell && screen == Screen.Home && gate == GateState.Open && Updates.offer == null) ShadeHelp {
+                ShadeHelpSeen.set(ctx)
+                tell = false
+            }
             if (Calls.any()) T(
                 "Appel en cours : touche pour revenir",
                 Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.systemBars).padding(top = 8.dp).window()
@@ -255,12 +261,12 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
                 })
             }
             .pointerInput(Unit) {
-                // Glisser vers le bas : notifications du château. Vers le haut : inventaire.
+                // Glisser vers le bas : le volet du château. Vers le haut : inventaire.
                 var pulled = 0f
                 detectVerticalDragGestures(
                     onDragStart = { pulled = 0f },
                     onDragEnd = {
-                        if (pulled > 70.dp.toPx()) go(Screen.Notifications) else if (pulled < -70.dp.toPx()) go(Screen.Inventory(null))
+                        if (pulled > 70.dp.toPx()) ShadeActivity.open(ctx) else if (pulled < -70.dp.toPx()) go(Screen.Inventory(null))
                     },
                 ) { change, d ->
                     change.consume()
@@ -712,6 +718,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
     val live = remember(resumes) { Wallpapers.isLive(ctx) }
     val lock = remember(resumes) { LockService.enabled(ctx) }
     var animated by remember { mutableStateOf(Motion.wanted(ctx)) }
+    var shadeHelp by remember { mutableStateOf(false) }
     var shade by remember { mutableStateOf(LockService.shadeWanted(ctx)) }
     // Le choix du clavier s'ouvre dans une petite fenêtre : on revérifie quand elle se ferme.
     val focused = LocalWindowInfo.current.isWindowFocused
@@ -778,10 +785,11 @@ private fun SetupScreen(resumes: Int, go: Go) {
             }
             if (LockService.supported) item {
                 Quest(
-                    R.drawable.ic_cloud, "Volet du château", if (lock) "Il descend quand tu glisses depuis le haut" else "Active Château dans l'accessibilité",
-                    lock && shade, if (lock) (if (shade) "Oui" else "Non") else null,
+                    R.drawable.ic_cloud, "Volet du château",
+                    if (!lock) "Il manque une autorisation : touche ici" else if (!LockService.awake) "Android l'a endormi : touche ici" else "Glisse depuis le tout haut de l'écran",
+                    lock && shade && LockService.awake, if (lock && LockService.awake) (if (shade) "Oui" else "Non") else null,
                 ) {
-                    if (!lock) startSafely(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    if (!lock || !LockService.awake) shadeHelp = true
                     else {
                         shade = !shade
                         LockService.setShade(ctx, shade)
@@ -887,6 +895,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
     }
     becomeDialog()
     becomePhoneDialog()
+    if (shadeHelp) ShadeHelp { shadeHelp = false }
 }
 
 /** Les bannières 16 bits : l'autorisation, puis les applis qui les utilisent. */

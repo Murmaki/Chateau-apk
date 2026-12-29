@@ -167,8 +167,12 @@ class LockService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 30) p.fitInsetsTypes = 0
         val v = Strip(this)
         // Appli en plein écran : la bande laisse passer les appuis.
+        // On ne s'y fie que si la barre du haut a déjà été vue : certains téléphones ne la signalent jamais à cette bande.
+        var known = false
         if (Build.VERSION.SDK_INT >= 30) v.setOnApplyWindowInsetsListener { view, insets ->
-            val flags = if (insets.isVisible(WindowInsets.Type.statusBars())) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            val bar = insets.isVisible(WindowInsets.Type.statusBars())
+            known = known || bar
+            val flags = if (bar || !known) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             if (flags != p.flags) {
                 p.flags = flags
@@ -237,7 +241,15 @@ class LockService : AccessibilityService() {
         fun shadeWanted(ctx: Context) = prefs(ctx).getBoolean("volet", true)
         fun setShade(ctx: Context, on: Boolean) {
             prefs(ctx).edit().putBoolean("volet", on).apply()
-            instance?.place(on)
+            instance?.let { it.place(on && !it.locked()) }
+        }
+
+        /** Android a bien lancé le service, pas seulement coché la case. */
+        val awake get() = instance != null
+
+        /** Au retour sur l'accueil, on remet la bande si elle manque. */
+        fun check() {
+            instance?.let { if (it.strip == null) it.place(!it.locked()) }
         }
 
         /** Ouvre le volet d'origine du téléphone. */

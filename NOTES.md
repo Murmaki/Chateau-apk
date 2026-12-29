@@ -1,1 +1,1 @@
-Le volet du château : glisse depuis le haut de l'écran, il remplace celui du téléphone. Il se règle dans Options.
+Le volet du château dit maintenant ce qui lui manque pour remplacer celui du téléphone. Sur l'accueil, glisse vers le bas : il s'ouvre sans autorisation.

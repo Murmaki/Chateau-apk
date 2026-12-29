@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         SmsStore.observe(this)
         PhoneStore.observe(this)
+        LockService.check()
         resumes++
         front = true
         lifecycleScope.launch { Updates.check(applicationContext) }

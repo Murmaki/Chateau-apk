@@ -436,3 +436,29 @@ private fun Music(tick: Int, changed: () -> Unit) {
         IconBtn(Modifier.size(38.dp), onClick = { keys.skipToNext(); changed() }) { Px(R.drawable.v_apres, Modifier.size(20.dp), "Suivant") }
     }
 }
+
+object ShadeHelpSeen {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("chateau", Context.MODE_PRIVATE)
+    fun get(ctx: Context) = prefs(ctx).getBoolean("volet_explique", false)
+    fun set(ctx: Context) = prefs(ctx).edit().putBoolean("volet_explique", true).apply()
+}
+
+/** Dit exactement quoi activer pour que le volet du château remplace celui du téléphone. */
+@Composable
+fun ShadeHelp(onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val asleep = LockService.enabled(ctx)
+    Menu(
+        if (asleep) "Le volet est endormi" else "Volet du château",
+        listOf(
+            Choice(if (asleep) "Ouvrir l'accessibilité" else "1. Ouvrir l'accessibilité") { startSafely(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+            Choice(if (asleep) "Ouvrir la fiche" else "2. C'est grisé : ouvrir la fiche") { Apps.info(ctx, ctx.packageName) },
+            Choice("Voir le volet") { ShadeActivity.open(ctx) },
+            Choice("Plus tard") {},
+        ),
+        note = if (asleep) "Dans l'accessibilité, touche « Château : volet et double appui », coupe-le, puis remets-le."
+        else "Pour qu'il descende depuis le haut de l'écran, touche « Château : volet et double appui » dans l'accessibilité, et active-le. " +
+            "Si la ligne est grisée : dans la fiche, touche les trois points, puis « Autoriser les paramètres restreints ».",
+        onClose = onClose,
+    )
+}
