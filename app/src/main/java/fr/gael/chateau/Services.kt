@@ -30,7 +30,10 @@ class CastleWallpaper : WallpaperService() {
         override fun onVisibilityChanged(visible: Boolean) {
             shown = visible
             handler.removeCallbacks(frame)
-            if (visible) render()
+            if (visible) {
+                WeatherStore.refresh(applicationContext)
+                render()
+            }
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
@@ -61,7 +64,7 @@ class CastleWallpaper : WallpaperService() {
             if (canvas != null) {
                 try {
                     val t = if (moving) SystemClock.uptimeMillis() else 0L
-                    CastleScene.get(applicationContext).draw(canvas, width, height, t, Notifs.items.size, withMoon = true)
+                    CastleScene.get(applicationContext).draw(canvas, width, height, t, Notifs.items.size, withMoon = true, WeatherStore.now)
                 } finally {
                     runCatching { holder.unlockCanvasAndPost(canvas) }
                 }
@@ -92,7 +95,7 @@ object Wallpapers {
     fun setStillLock(ctx: Context): Boolean = runCatching {
         val screen = ctx.resources.displayMetrics
         val bitmap = Bitmap.createBitmap(screen.widthPixels, screen.heightPixels, Bitmap.Config.ARGB_8888)
-        CastleScene.get(ctx).draw(Canvas(bitmap), bitmap.width, bitmap.height, 0L, 3, withMoon = true)
+        CastleScene.get(ctx).draw(Canvas(bitmap), bitmap.width, bitmap.height, 0L, 3, withMoon = true, null)
         WallpaperManager.getInstance(ctx).setBitmap(bitmap, null, false, WallpaperManager.FLAG_LOCK) != 0
     }.getOrDefault(false)
 }

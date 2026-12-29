@@ -216,8 +216,14 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
         ) {
             val full = (battery + 10) / 20
             repeat(5) { Px(if (it < full) R.drawable.heart_on else R.drawable.heart_off, Modifier.size(21.dp, 18.dp)) }
-            T("$battery %", Modifier.padding(start = 6.dp).weight(1f), lines = 1)
-            T("Options", Modifier.tap { go(Screen.Setup) }.padding(horizontal = 8.dp, vertical = 10.dp), color = Pal.GoldHi, lines = 1)
+            T("$battery %", Modifier.padding(start = 6.dp), lines = 1, shadow = true)
+            val weather = WeatherStore.now
+            T(
+                weather?.let { listOfNotNull(it.temp?.let { d -> "$d°" }, it.sky.label).joinToString(" ") }.orEmpty(),
+                Modifier.weight(1f).tap { Apps.byPackage(Apps.roles[Role.Meteo])?.let { Apps.launch(ctx, it) } },
+                lines = 1, align = TextAlign.Center, shadow = true,
+            )
+            T("Options", Modifier.tap { go(Screen.Setup) }.padding(horizontal = 8.dp, vertical = 10.dp), color = Pal.GoldHi, lines = 1, shadow = true)
         }
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -253,10 +259,10 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
                                 ) { T(if (badge > 9) "9+" else "$badge", size = 19, lines = 1) }
                             }
                         }
-                        T(custom?.label ?: slot.name, Modifier.padding(top = 3.dp), size = 19, lines = 1)
+                        T(custom?.label ?: slot.name, Modifier.padding(top = 3.dp), size = 19, lines = 1, shadow = true)
                     }
                 }
-                Px(R.drawable.moon, Modifier.offset(u * 104f, u * 85f).size(u * 182f))
+                Px(if (WeatherStore.now?.day == true) R.drawable.sun else R.drawable.moon, Modifier.offset(u * 104f, u * 85f).size(u * 182f))
                 Column(
                     Modifier.offset(u * 104f, u * 85f).size(u * 182f),
                     verticalArrangement = Arrangement.Center,
@@ -804,6 +810,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
                     startSafely(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
             }
+            item { WeatherOptions(go) }
             item {
                 Quest(
                     R.drawable.ic_calcul, "Clavier",
@@ -879,6 +886,69 @@ private fun SetupScreen(resumes: Int, go: Go) {
                 T("Sur l'accueil, un appui long sur une case permet d'y mettre l'appli de ton choix.", Modifier.fillMaxWidth().window().padding(16.dp))
             }
         }
+    }
+}
+
+/** La météo du château : on tape sa ville, sans donner sa position. */
+@Composable
+private fun WeatherOptions(go: Go) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val city = WeatherStore.city
+    val now = WeatherStore.now
+    var query by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<City>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var day by remember { mutableStateOf(WeatherStore.dayAllowed(ctx)) }
+    val search: () -> Unit = {
+        if (query.isNotBlank() && !busy) {
+            busy = true
+            scope.launch {
+                val list = WeatherStore.search(query)
+                busy = false
+                found = list.orEmpty()
+                val problem = if (list == null) "La météo ne répond pas" else if (list.isEmpty()) "Ville introuvable" else null
+                if (problem != null) Toast.makeText(ctx, problem, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().window().padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        T("Météo du château", size = 25, color = Pal.GoldHi, lines = 1)
+        T(
+            when {
+                city == null -> "Tape ta ville : il pleuvra sur le château quand il pleut chez toi."
+                now?.temp == null -> "$city : météo en attente"
+                else -> "$city : ${now.temp}°, ${now.sky.label.lowercase(Locale.FRENCH)}"
+            },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Field(query, if (city == null) "Ta ville" else "Changer de ville", Modifier.weight(1f), action = ImeAction.Search, onAction = search) { query = it }
+            Btn(if (busy) "..." else "Chercher", Modifier.width(104.dp), gold = true, size = 22, height = 48.dp, onClick = search)
+        }
+        found.forEach { c ->
+            Column(
+                Modifier.fillMaxWidth().relief().tap {
+                    WeatherStore.choose(ctx, c)
+                    found = emptyList()
+                    query = ""
+                }.padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                T(c.name, size = 24, lines = 1)
+                if (c.region.isNotEmpty()) T(c.region, size = 19, color = Pal.Dim, lines = 1)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Btn("Voir les effets", Modifier.weight(1f), size = 21, height = 44.dp) {
+                WeatherStore.demo()
+                go(Screen.Home)
+            }
+            Btn(if (day) "Jour : oui" else "Toujours nuit", Modifier.weight(1f), size = 21, height = 44.dp) {
+                day = !day
+                WeatherStore.setDay(ctx, day)
+            }
+        }
+        if (city != null) Btn("Oublier ma ville", Modifier.fillMaxWidth(), size = 21, height = 44.dp) { WeatherStore.forget(ctx) }
+        T("Données : Open-Meteo.com", size = 18, color = Pal.Dim, lines = 1)
     }
 }
 

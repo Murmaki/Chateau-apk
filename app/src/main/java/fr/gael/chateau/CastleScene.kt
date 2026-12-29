@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.LightingColorFilter
 import android.graphics.Paint
 import android.graphics.RectF
 import kotlin.math.floor
@@ -22,6 +23,29 @@ class CastleScene private constructor(ctx: Context) {
     private val sky = load(R.drawable.sky)
     private val castle = load(R.drawable.castle)
     private val moon = load(R.drawable.moon)
+    private val sun = load(R.drawable.sun)
+    private val skies = HashMap<List<Int>, Bitmap>()
+
+    /** Le plus haut pixel du décor, colonne par colonne : c'est là que la neige se pose. */
+    private val tops = IntArray(130) { x -> (0 until 96).firstOrNull { y -> castle.getPixel(x, y) ushr 24 != 0 } ?: 96 }
+
+    private val byDay = LightingColorFilter(0xFFFFFF, 0x34383A)
+    private val byGreyDay = LightingColorFilter(0xFFFFFF, 0x1C2024)
+
+    /** Un ciel en six bandes tramées, comme celui de la nuit. */
+    private fun sky(colors: List<Int>): Bitmap = skies.getOrPut(colors) {
+        val px = IntArray(130 * 300)
+        for (y in 0 until 300) for (x in 0 until 130) {
+            val at = y / 50.0
+            val i = at.toInt()
+            val f = at - i
+            val next = i < 5 && ((f > 0.72 && (x + y) % 2 == 0) || (f > 0.9 && (x % 2 != 0 || y % 2 != 0)))
+            px[y * 130 + x] = colors[if (next) i + 1 else i]
+        }
+        Bitmap.createBitmap(px, 130, 300, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun hash(i: Int, salt: Int): Int = ((i * 7919 + salt * 104_729) * 31 ushr 3) and 0xFFFF
     private val image = Paint().apply { isFilterBitmap = false; isAntiAlias = false }
     private val fill = Paint().apply { isAntiAlias = false }
     private val dst = RectF()
@@ -31,15 +55,25 @@ class CastleScene private constructor(ctx: Context) {
         drawRect(x, y, x + w, y + h, fill)
     }
 
-    fun draw(c: Canvas, w: Int, h: Int, t: Long, lit: Int, withMoon: Boolean) {
+    fun draw(c: Canvas, w: Int, h: Int, t: Long, lit: Int, withMoon: Boolean, weather: Weather? = null) {
+        val kind = weather?.sky ?: Sky.Clear
+        val day = weather?.day == true
+        val fair = kind == Sky.Clear || kind == Sky.Cloudy
         val u = w / 130f
         val rows = h / u
         val s = t / 1000.0
         dst.set(0f, 0f, w.toFloat(), h.toFloat())
-        c.drawBitmap(sky, null, dst, image)
+        val back = when {
+            fair && day -> sky(DAY)
+            fair -> sky
+            kind == Sky.Storm && day -> sky(DARK_DAY)
+            day -> sky(GREY_DAY)
+            else -> sky(GREY_NIGHT)
+        }
+        c.drawBitmap(back, null, dst, image)
 
         // Étoiles : chacune scintille à son rythme.
-        stars.forEachIndexed { i, (sx, sy) ->
+        if (fair && !day) stars.forEachIndexed { i, (sx, sy) ->
             val x = sx * u
             val y = floor(sy * rows) * u
             val shine = sin(s * (0.7 + i % 5 * 0.23) + i * 1.7)
@@ -54,31 +88,41 @@ class CastleScene private constructor(ctx: Context) {
 
         // Étoile filante, toutes les 21 secondes.
         val fall = t % 21_000L
-        if (fall in 4_000L..4_700L) {
+        if (fair && !day && fall in 4_000L..4_700L) {
             val k = (fall - 4_000L) / 25
             for (i in 0 until 7) {
                 c.box((104 - k + i * 1.0f) * u, (floor(rows * 0.05f) + k / 2 - i / 2) * u, u, u, if (i == 0) 0xFFF2F5F8 else if (i < 4) 0xFFB9C3DA else 0xFF5868A8)
             }
         }
 
-        if (withMoon) {
+        if (withMoon && (fair || !day)) {
             val top = floor(rows * 0.40f) * u
             dst.set(35 * u, top, 96 * u, top + 61 * u)
-            c.drawBitmap(moon, null, dst, image)
+            c.drawBitmap(if (day) sun else moon, null, dst, image)
         }
 
-        clouds.forEachIndexed { i, cloud ->
+        val many = when (kind) {
+            Sky.Clear -> if (day) 2 else 3
+            Sky.Cloudy, Sky.Snow, Sky.Fog -> 5
+            else -> clouds.size
+        }
+        clouds.take(many).forEachIndexed { i, cloud ->
             val span = 130 + 44
             val x = floor((s * cloud.speed + cloud.start) % span).toFloat() - 44
             val y = floor(rows * cloud.y)
             CLOUD.forEach { (cx, cy, cw) ->
-                c.box((x + cx) * u, (y + cy) * u, cw * u, u, if (cy >= 5) 0x70262C5E else if (i % 2 == 0) 0x90465088 else 0x80384177)
+                c.box((x + cx) * u, (y + cy) * u, cw * u, u, when {
+                    day && fair -> if (cy >= 5) 0x90C3DCF0 else 0xD0F2F8FD
+                    day -> if (cy >= 5) 0xB0505C70 else if (i % 2 == 0) 0xC0A3AFBE else 0xC08F9CAD
+                    fair -> if (cy >= 5) 0x70262C5E else if (i % 2 == 0) 0x90465088 else 0x80384177
+                    else -> if (cy >= 5) 0xB0161C34 else if (i % 2 == 0) 0xC03A4468 else 0xC02E3757
+                })
             }
         }
 
         // Chauves-souris, un passage toutes les 17 secondes.
         val flight = t % 17_000L
-        if (flight < 9_000L) {
+        if (fair && flight < 9_000L) {
             for (i in 0 until 3) {
                 val x = 134 - floor(flight / 62.0) + i * 9
                 val y = floor(rows - 104 + i % 2 * 6 + 5 * sin(flight / 420.0 + i))
@@ -86,7 +130,85 @@ class CastleScene private constructor(ctx: Context) {
             }
         }
 
+        // L'éclair tombe derrière le château. Deux lueurs douces toutes les onze secondes, jamais de flash violent.
+        if (kind == Sky.Storm) {
+            val strike = t % 11_000L - 5_000L
+            if (strike in 0L..90L || strike in 240L..330L) c.box(0f, 0f, w.toFloat(), h.toFloat(), 0x38DDE6FF)
+            if (strike in 0L..420L) {
+                val turn = (t / 11_000L).toInt()
+                var x = 20 + hash(turn, 5) % 90
+                var y = 14
+                var k = 0
+                while (y < rows - 70) {
+                    val step = 5 + hash(turn * 31 + k, 6) % 6
+                    c.box(x * u, y * u, 2 * u, step * u, 0xFFFFF3C4)
+                    val side = if (hash(turn * 17 + k, 7) % 2 == 0) 3 else -3
+                    c.box((if (side > 0) x else x - 3) * u, (y + step - 1) * u, 5 * u, u, 0xFFFFF3C4)
+                    x += side
+                    y += step
+                    k++
+                }
+            }
+        }
+
+        image.colorFilter = if (!day) null else if (fair) byDay else byGreyDay
         drawCastle(c, 0f, h - 96 * u, u, t, lit)
+        image.colorFilter = null
+
+        when (kind) {
+            Sky.Rain, Sky.Storm -> rain(c, u, rows, t, if (weather?.heavy == true || kind == Sky.Storm) 95 else 50, day)
+            Sky.Snow -> snow(c, h, u, rows, t, if (weather?.heavy == true) 95 else 60)
+            Sky.Fog -> fog(c, u, rows, s, day)
+            else -> Unit
+        }
+    }
+
+    private fun rain(c: Canvas, u: Float, rows: Float, t: Long, drops: Int, day: Boolean) {
+        val span = rows + 12
+        for (i in 0 until drops) {
+            val speed = 95 + hash(i, 1) % 45
+            val y = floor((t * speed / 1000.0 + hash(i, 2)) % span).toFloat() - 6
+            // La pluie penche un peu avec le vent.
+            val x = floor(Math.floorMod((hash(i, 3) - y * 0.18f).toInt(), 130).toFloat())
+            c.box(x * u, y * u, u, (3 + i % 3) * u, if (day) 0xA0D6E4F4 else 0x909FB8E0)
+        }
+        for (i in 0 until drops / 6) {
+            val beat = (t / 160 + i * 5) % 7
+            if (beat < 2) {
+                val x = hash(i + (t / 1_120).toInt() * 13, 4) % 128
+                val y = rows - 2 - i % 5 * 3
+                if (beat == 0L) c.box((x + 1) * u, y * u, u, u, 0xB0C8D8EE)
+                else {
+                    c.box(x * u, (y - 1) * u, u, u, 0x90C8D8EE)
+                    c.box((x + 2) * u, (y - 1) * u, u, u, 0x90C8D8EE)
+                }
+            }
+        }
+    }
+
+    private fun snow(c: Canvas, h: Int, u: Float, rows: Float, t: Long, flakes: Int) {
+        val top = h - 96 * u
+        for (x in 0 until 130) {
+            if (tops[x] < 96) c.box(x * u, top + tops[x] * u, u, (1 + (x * 5 % 7) / 5) * u, 0xFFEFF5FB)
+        }
+        for (i in 0 until flakes) {
+            val speed = 9 + hash(i, 1) % 12
+            val y = floor((t * speed / 1000.0 + hash(i, 2)) % (rows + 4)).toFloat() - 2
+            val drift = 3 * sin(t / 900.0 + i)
+            val x = Math.floorMod((hash(i, 3) + drift).toInt(), 130)
+            val big = if (i % 5 == 0) 2 else 1
+            c.box(x * u, y * u, big * u, big * u, if (i % 3 == 0) 0xB0DCE6F4 else 0xF0FFFFFF)
+        }
+    }
+
+    private fun fog(c: Canvas, u: Float, rows: Float, s: Double, day: Boolean) {
+        val color = if (day) 0x3CE2E8EE else 0x34A9B6CF
+        for (i in 0 until 9) {
+            val y = rows - 100 + i * 11
+            val x = floor(14 * sin(s * 0.12 * (1 + i % 3) + i * 1.9)).toFloat()
+            c.box((x - 20) * u, y * u, 170 * u, (8 + i % 3 * 3) * u, color)
+            c.box((x + 10 + i * 9) * u, (y - 2) * u, 60 * u, 14 * u, color)
+        }
     }
 
     private fun bat(c: Canvas, x: Float, y: Float, u: Float, up: Boolean) {
@@ -139,7 +261,13 @@ class CastleScene private constructor(ctx: Context) {
             9 to .08f, 30 to .12f, 118 to .11f, 60 to .06f, 88 to .09f, 8 to .23f, 121 to .23f, 6 to .40f,
             125 to .46f, 12 to .53f, 44 to .55f, 74 to .57f, 120 to .60f, 98 to .54f, 24 to .33f, 108 to .35f, 16 to .63f, 66 to .16f,
         )
-        private val clouds = listOf(Cloud(20, .17f, 1.6), Cloud(110, .36f, 1.1), Cloud(70, .56f, 2.1))
+        private val clouds = listOf(Cloud(20, .17f, 1.6), Cloud(110, .36f, 1.1), Cloud(70, .56f, 2.1), Cloud(150, .06f, 1.4), Cloud(50, .27f, 1.9), Cloud(130, .46f, 1.3), Cloud(90, .12f, 2.3), Cloud(5, .62f, 1.7))
+
+        private fun shades(vararg c: Long) = c.map { it.toInt() }
+        private val DAY = shades(0xFF2B62B0, 0xFF3470BC, 0xFF3F80C8, 0xFF5093D2, 0xFF6BA8DA, 0xFF93C4E4)
+        private val GREY_DAY = shades(0xFF46546E, 0xFF4E5D78, 0xFF586882, 0xFF64748C, 0xFF728296, 0xFF8391A2)
+        private val DARK_DAY = shades(0xFF2A3146, 0xFF323A52, 0xFF3B445D, 0xFF465069, 0xFF525C75, 0xFF606A81)
+        private val GREY_NIGHT = shades(0xFF0B0F1C, 0xFF10162A, 0xFF161D36, 0xFF1D2542, 0xFF262E4E, 0xFF30385A)
 
         /** x, y, largeur de chaque ligne du nuage. */
         private val CLOUD = listOf(

@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
         resumes++
         front = true
         lifecycleScope.launch { Updates.check(applicationContext) }
+        WeatherStore.refresh(this)
         if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) raiseGate()
     }
 

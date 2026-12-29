@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
@@ -76,11 +77,15 @@ fun T(
     color: Color = Pal.Text,
     lines: Int = Int.MAX_VALUE,
     align: TextAlign = TextAlign.Start,
+    shadow: Boolean = false,
 ) {
     BasicText(
         text = text,
         modifier = modifier,
-        style = TextStyle(color = color, fontFamily = Jersey, fontSize = size.sp, lineHeight = 1.1.em, textAlign = align),
+        style = TextStyle(color = color, fontFamily = Jersey, fontSize = size.sp, lineHeight = 1.1.em, textAlign = align,
+            // Ombre nette d'un pixel, pour rester lisible sur un ciel clair.
+            shadow = if (shadow) Shadow(Color(0xFF0A0F24), Offset(4f, 4f), 0.1f) else null,
+        ),
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
     )

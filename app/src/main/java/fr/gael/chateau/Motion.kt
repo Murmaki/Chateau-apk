@@ -46,6 +46,7 @@ enum class GateState { Open, Closed, Rising }
 fun LivingScene(lit: Int, moving: Boolean) {
     val ctx = LocalContext.current
     val scene = remember { CastleScene.get(ctx) }
+    val weather = WeatherStore.now
     var t by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
     LaunchedEffect(moving) {
         while (moving) {
@@ -54,7 +55,7 @@ fun LivingScene(lit: Int, moving: Boolean) {
         }
     }
     Canvas(Modifier.fillMaxSize()) {
-        drawIntoCanvas { scene.draw(it.nativeCanvas, size.width.toInt(), size.height.toInt(), t, lit, withMoon = false) }
+        drawIntoCanvas { scene.draw(it.nativeCanvas, size.width.toInt(), size.height.toInt(), t, lit, withMoon = false, weather) }
     }
 }
 
