@@ -131,17 +131,21 @@ fun Castle(lit: Int, modifier: Modifier = Modifier) {
 
 // ---------------------------------------------------------------- Accueil
 
-private class Slot(val name: String, val sprite: Int, val x: Int, val y: Int, val role: Role?)
+private const val CLAUDE = "com.anthropic.claude"
 
+private class Slot(val name: String, val sprite: Int, val x: Int, val y: Int, val role: Role?, val pkg: String? = null)
+
+/** Neuf cases à égale distance, en rond autour de la lune. */
 private val slots = listOf(
     Slot("Appels", R.drawable.ic_appels, 195, 28, Role.Appels),
-    Slot("SMS", R.drawable.ic_sms, 300, 71, Role.Sms),
-    Slot("Photo", R.drawable.ic_photo, 341, 176, Role.Photo),
-    Slot("Musique", R.drawable.ic_musique, 300, 281, Role.Musique),
-    Slot("Jeux", R.drawable.ic_jeux, 195, 324, null),
-    Slot("Cartes", R.drawable.ic_cartes, 90, 281, Role.Cartes),
-    Slot("Web", R.drawable.ic_web, 49, 176, Role.Web),
-    Slot("Agenda", R.drawable.ic_agenda, 90, 71, Role.Agenda),
+    Slot("SMS", R.drawable.ic_sms, 290, 63, Role.Sms),
+    Slot("Photo", R.drawable.ic_photo, 341, 150, Role.Photo),
+    Slot("Musique", R.drawable.ic_musique, 323, 250, Role.Musique),
+    Slot("Claude", R.drawable.ic_boule, 246, 315, null, pkg = CLAUDE),
+    Slot("Jeux", R.drawable.ic_jeux, 144, 315, null),
+    Slot("Cartes", R.drawable.ic_cartes, 67, 250, Role.Cartes),
+    Slot("Web", R.drawable.ic_web, 49, 150, Role.Web),
+    Slot("Agenda", R.drawable.ic_agenda, 100, 63, Role.Agenda),
 )
 
 @Composable
@@ -221,7 +225,9 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
             Box(Modifier.fillMaxWidth().height(u * 378f)) {
                 slots.forEach { slot ->
                     val custom = remember(edits, Apps.all) { Apps.byId(prefs.getString(slot.name, null)) }
-                    val pkg = custom?.pkg ?: slot.role?.let { Apps.roles[it] }
+                    val pkg = custom?.pkg ?: slot.pkg ?: slot.role?.let { Apps.roles[it] }
+                    // Claude garde son propre logo, pixelisé, s'il est installé.
+                    val shown = custom ?: slot.pkg?.let { Apps.byPackage(it) }
                     val badge = if (pkg == null) 0 else notifs.count { it.pkg == pkg }
                     Column(
                         Modifier.offset(u * (153f + (slot.x - 195f) * spread.value), u * (148f + (slot.y - 176f) * spread.value)).width(u * 84f)
@@ -229,6 +235,7 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
                                 val app = custom ?: Apps.byPackage(pkg)
                                 when {
                                     custom != null -> Apps.launch(ctx, custom)
+                                    slot.pkg != null -> if (app != null) Apps.launch(ctx, app) else startSafely(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai")))
                                     slot.role == null -> go(Screen.Inventory(Kind.Jeux))
                                     slot.role == Role.Sms -> go(Screen.Messages)
                                     app != null -> Apps.launch(ctx, app)
@@ -238,7 +245,7 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(Modifier.padding(3.dp).size(52.dp).relief(), contentAlignment = Alignment.Center) {
-                            if (custom != null) AppIcon(custom, 36.dp) else Px(slot.sprite, Modifier.size(36.dp))
+                            if (shown != null) AppIcon(shown, 36.dp) else Px(slot.sprite, Modifier.size(36.dp))
                             if (badge > 0) {
                                 Box(
                                     Modifier.align(Alignment.TopEnd).offset(9.dp, (-9).dp).size(22.dp).background(Pal.Red),
