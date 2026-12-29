@@ -102,7 +102,7 @@ fun rememberBecomePhone(): Pair<() -> Unit, @Composable () -> Unit> {
     }
     val start: () -> Unit = {
         val intent = PhoneStore.askDefault(ctx)
-        if (intent == null) Toast.makeText(ctx, "Ce téléphone ne permet pas de changer d'appli Téléphone", Toast.LENGTH_LONG).show()
+        if (intent == null) refused = true
         else runCatching { role.launch(intent) }.onFailure { refused = true }
     }
     val dialog: @Composable () -> Unit = {

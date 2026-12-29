@@ -201,7 +201,7 @@ fun rememberBecomeSms(): Pair<() -> Unit, @Composable () -> Unit> {
     }
     val start: () -> Unit = {
         val intent = SmsStore.askDefault(ctx)
-        if (intent == null) toast(ctx, "Ce téléphone ne permet pas de changer d'appli SMS")
+        if (intent == null) refused = true
         else runCatching { role.launch(intent) }.onFailure { refused = true }
     }
     val dialog: @Composable () -> Unit = {
