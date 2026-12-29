@@ -40,6 +40,9 @@ object Mms {
     private fun fileUri(ctx: Context, file: File): Uri =
         Uri.Builder().scheme("content").authority(ctx.packageName + ".MmsFileProvider").path(file.name).build()
 
+    /** Le lien direct d'un message (content://mms/12), quelle que soit sa boîte. */
+    private fun direct(row: Uri): Uri = ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, ContentUris.parseId(row))
+
     private fun newFile(ctx: Context) = File(ctx.cacheDir, "mms_${System.nanoTime()}.dat")
 
     // ------------------------------------------------------------ Lecture
@@ -135,7 +138,7 @@ object Mms {
             Telephony.Mms.CONTENT_URI, arrayOf("_id"), "m_type = ${PduHeaders.MESSAGE_TYPE_NOTIFICATION_IND} AND ct_l = ?", arrayOf(url), null,
         )?.use { it.count > 0 } ?: false
         if (already) return
-        val row = PduPersister.getPduPersister(ctx).persist(pdu, INBOX, true, true, null, subOf(sub))
+        val row = direct(PduPersister.getPduPersister(ctx).persist(pdu, INBOX, true, true, null, subOf(sub)))
         val now = ContentValues().apply {
             put("date", System.currentTimeMillis() / 1000)
             put("read", 0)
@@ -172,7 +175,7 @@ object Mms {
             val conf = if (!ok) null else runCatching { PduParser(file.readBytes()).parse() as? RetrieveConf }.getOrNull()
             // En cas d'échec, l'annonce reste dans la conversation, avec un bouton pour réessayer.
             if (conf == null || conf.body == null) return null
-            val row = PduPersister.getPduPersister(ctx).persist(conf, INBOX, true, true, null, subOf(sub))
+            val row = direct(PduPersister.getPduPersister(ctx).persist(conf, INBOX, true, true, null, subOf(sub)))
             val v = ContentValues().apply {
                 put("date", System.currentTimeMillis() / 1000)
                 put("read", 0)
@@ -255,8 +258,10 @@ object Mms {
             req.deliveryReport = PduHeaders.VALUE_NO
             req.readReport = PduHeaders.VALUE_NO
 
-            row = PduPersister.getPduPersister(ctx)
-                .persist(req as GenericPdu, Telephony.Mms.Outbox.CONTENT_URI, true, true, null, MmsSettings.DEFAULT_SUBSCRIPTION_ID)
+            row = direct(
+                PduPersister.getPduPersister(ctx)
+                    .persist(req as GenericPdu, Telephony.Mms.Outbox.CONTENT_URI, true, true, null, MmsSettings.DEFAULT_SUBSCRIPTION_ID),
+            )
             val bytes = PduComposer(ctx, req).make() ?: error("MMS impossible à préparer")
             val file = newFile(ctx).apply { writeBytes(bytes) }
             val intent = Intent(ctx, MmsSent::class.java).setAction("mms_${file.name}")
