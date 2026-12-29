@@ -1,1 +1,1 @@
-Des animations partout : écrans, retours en arrière, ouverture des applis depuis leur icône, boutons, listes, cases qui sautillent, garde sur les remparts, étincelles sur le clavier.
+Les SMS deviennent une vraie appli : photos, groupes, recherche, codes à copier, épingler, bloquer, supprimer, répondre depuis la notification. Active-la depuis l'écran SMS.

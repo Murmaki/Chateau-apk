@@ -97,7 +97,7 @@ private val BOB = intArrayOf(0, 1, 2, 2, 1, 0)
 /** Profondeur d'un écran : revenir vers un écran moins profond, c'est un retour. */
 fun depth(s: Screen) = when (s) {
     Screen.Home -> 0
-    is Screen.Thread -> 2
+    is Screen.Thread, is Screen.Compose -> 2
     else -> 1
 }
 

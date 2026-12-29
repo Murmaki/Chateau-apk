@@ -89,7 +89,7 @@ object Apps {
         else -> Kind.Utile
     }
 
-    private fun pixelate(load: () -> Bitmap): ImageBitmap? = runCatching {
+    fun pixelate(load: () -> Bitmap): ImageBitmap? = runCatching {
         val small = Bitmap.createScaledBitmap(load(), 20, 20, true).copy(Bitmap.Config.ARGB_8888, true)
         // Moins de nuances et des bords nets, comme un sprite 16 bits.
         for (y in 0 until 20) for (x in 0 until 20) {

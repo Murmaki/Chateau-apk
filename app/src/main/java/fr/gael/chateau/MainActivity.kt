@@ -31,6 +31,7 @@ sealed interface Screen {
     data object Notifications : Screen
     data object Messages : Screen
     data class Thread(val id: Long, val address: String, val name: String) : Screen
+    data class Compose(val text: String) : Screen
     data class Inventory(val kind: Kind?) : Screen
     data object Setup : Screen
 }
@@ -96,7 +97,7 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putBoolean("deja_ouvert", true).apply()
             screen = Screen.Setup
         }
-        if (intent.getBooleanExtra("options", false)) screen = Screen.Setup
+        if (savedInstanceState == null) handle(intent)
         setContent {
             ChateauApp(screen, resumes, onScreen, gate, onGateOpen = { gate = GateState.Open }) { screen = it }
         }
@@ -136,8 +137,31 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra("options", false)) screen = Screen.Setup
-        else if (intent.hasCategory(Intent.CATEGORY_HOME)) screen = Screen.Home
+        if (!handle(intent) && intent.hasCategory(Intent.CATEGORY_HOME)) screen = Screen.Home
+    }
+
+    /** Ouvre la bonne page : options, conversation d'une notification, ou lien « envoyer un SMS ». */
+    private fun handle(intent: Intent): Boolean {
+        if (intent.getBooleanExtra("options", false)) {
+            screen = Screen.Setup
+            return true
+        }
+        val text = intent.getStringExtra("sms_texte")
+        val to = (intent.getStringExtra("fil_a") ?: intent.getStringExtra("sms_a")).orEmpty()
+            .split(';', ',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (to.isEmpty()) {
+            if (text == null) return false
+            screen = Screen.Compose(text)
+            return true
+        }
+        lifecycleScope.launch {
+            screen = withContext(Dispatchers.IO) {
+                val thread = intent.getLongExtra("fil", 0L).takeIf { it > 0 } ?: SmsStore.threadFor(applicationContext, to)
+                if (!text.isNullOrEmpty()) SmsPrefs.setDraft(applicationContext, thread, text)
+                Screen.Thread(thread, to.joinToString(";"), SmsStore.nameOf(applicationContext, to))
+            }
+        }
+        return true
     }
 
     override fun onDestroy() {

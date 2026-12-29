@@ -103,7 +103,7 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
         BackHandler {
             when (screen) {
                 Screen.Home -> Unit
-                is Screen.Thread -> go(Screen.Messages)
+                is Screen.Thread, is Screen.Compose -> go(Screen.Messages)
                 else -> go(Screen.Home)
             }
         }
@@ -112,7 +112,8 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
                 Screen.Home -> HomeScreen(resumes, visible, gate, go)
                 Screen.Notifications -> NotificationsScreen(resumes, go)
                 Screen.Messages -> MessagesScreen(resumes, go)
-                is Screen.Thread -> ThreadScreen(screen, go)
+                is Screen.Thread -> ThreadScreen(screen, resumes, visible, go)
+                is Screen.Compose -> ComposeScreen(screen, go)
                 is Screen.Inventory -> InventoryScreen(screen.kind, go)
                 Screen.Setup -> SetupScreen(resumes, go)
             }
@@ -124,7 +125,7 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
     }
 }
 
-private fun whenText(time: Long): String {
+fun whenText(time: Long): String {
     if (DateUtils.isToday(time)) return SimpleDateFormat("HH:mm", Locale.FRENCH).format(Date(time))
     if (DateUtils.isToday(time + DateUtils.DAY_IN_MILLIS)) return "hier"
     return SimpleDateFormat("d MMM", Locale.FRENCH).format(Date(time))
@@ -195,6 +196,7 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
     val prefs = remember { ctx.getSharedPreferences("cases", Context.MODE_PRIVATE) }
     var edits by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Slot?>(null) }
+    val smsPkg = remember(resumes) { android.provider.Telephony.Sms.getDefaultSmsPackage(ctx) }
     val notifs = Notifs.items
     val allowed = remember(resumes) { Notifs.allowed(ctx) }
 
@@ -282,7 +284,7 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
             Box(Modifier.fillMaxWidth().height(u * 378f)) {
                 slots.forEach { slot ->
                     val custom = remember(edits, Apps.all) { Apps.byId(prefs.getString(slot.name, null)) }
-                    val pkg = custom?.pkg ?: slot.pkg ?: slot.role?.let { Apps.roles[it] }
+                    val pkg = custom?.pkg ?: slot.pkg ?: if (slot.role == Role.Sms) smsPkg else slot.role?.let { Apps.roles[it] }
                     // Claude garde son propre logo, pixelisé, s'il est installé.
                     val shown = custom ?: slot.pkg?.let { Apps.byPackage(it) }
                     val badge = if (pkg == null) 0 else notifs.count { it.pkg == pkg }
@@ -605,139 +607,6 @@ private fun NotificationsScreen(resumes: Int, go: Go) {
     }
 }
 
-// ---------------------------------------------------------------- SMS
-
-@Composable
-private fun MessagesScreen(resumes: Int, go: Go) {
-    val ctx = LocalContext.current
-    val canRead = remember(resumes, SmsStore.version) { SmsStore.canRead(ctx) }
-    val version = SmsStore.version
-    val list by produceState<List<Conversation>?>(null, version, resumes) {
-        value = withContext(Dispatchers.IO) { SmsStore.conversations(ctx.applicationContext) }
-    }
-    val unread = list.orEmpty().count { it.unread }
-
-    Page(
-        "SMS",
-        side = when (unread) { 0 -> null; 1 -> "1 non lu"; else -> "$unread non lus" },
-        footer = {
-            Btn("Accueil", Modifier.weight(1f)) { go(Screen.Home) }
-            Btn("Nouveau SMS", Modifier.weight(1f), gold = true) {
-                startSafely(ctx, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))
-            }
-        },
-    ) {
-        if (!canRead) {
-            T(
-                "Je n'ai pas encore le droit de lire tes SMS. Touche ici pour régler ça.",
-                Modifier.fillMaxWidth().window().tap { go(Screen.Setup) }.padding(20.dp), size = 24,
-            )
-            Spacer(Modifier.weight(1f))
-        } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().window(), contentPadding = PaddingValues(vertical = 8.dp)) {
-                if (list?.isEmpty() == true) item { T("Aucun SMS sur ce téléphone.", Modifier.padding(16.dp), size = 24) }
-                itemsIndexed(list.orEmpty(), key = { _, c -> c.thread }) { i, c ->
-                    Row(
-                        Modifier.animateItem().enter(i).fillMaxWidth().background(if (c.unread) Color(0xFF2A3876) else Color.Transparent)
-                            .tap { go(Screen.Thread(c.thread, c.address, c.name)) }.padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Box(Modifier.size(56.dp).relief(), contentAlignment = Alignment.Center) { Px(faceOf(c.name), Modifier.size(48.dp)) }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                T(c.name, Modifier.weight(1f), size = 26, color = if (c.unread) Pal.GoldHi else Pal.Text, lines = 1)
-                                T(whenText(c.date), color = if (c.unread) Pal.GoldHi else Pal.Dim, lines = 1)
-                            }
-                            T(if (c.mine) "Vous : ${c.last}" else c.last, color = if (c.unread) Pal.Text else Pal.Dim, lines = 1)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThreadScreen(thread: Screen.Thread, go: Go) {
-    val ctx = LocalContext.current
-    val version = SmsStore.version
-    var draft by remember(thread.id) { mutableStateOf("") }
-    val list by produceState(emptyList<Sms>(), thread.id, version) {
-        value = withContext(Dispatchers.IO) { SmsStore.messages(ctx.applicationContext, thread.id) }
-        SmsStore.markSeen(ctx, thread.id)
-    }
-    // Les expéditeurs sans numéro (livreurs, banques...) n'acceptent pas de réponse.
-    val canReply = thread.address.none { it.isLetter() }
-    val send: () -> Unit = {
-        val text = draft.trim()
-        if (text.isNotEmpty()) {
-            if (SmsStore.send(ctx, thread.address, text)) draft = ""
-            else Toast.makeText(ctx, "SMS non envoyé : vérifie l'autorisation dans Options", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    Column(Modifier.fillMaxSize().wall()) {
-        Row(
-            Modifier.fillMaxWidth().background(Pal.Win).windowInsetsPadding(WindowInsets.systemBars.onlyTop())
-                .padding(horizontal = 22.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            IconBtn(Modifier.size(44.dp), onClick = { go(Screen.Messages) }) { Px(R.drawable.ui_back, Modifier.size(18.dp, 21.dp), "Retour") }
-            Box(Modifier.size(50.dp).relief(), contentAlignment = Alignment.Center) { Px(faceOf(thread.name), Modifier.size(48.dp)) }
-            T(thread.name, Modifier.weight(1f), size = 34, lines = 1)
-            if (canReply) IconBtn(Modifier.size(44.dp), onClick = {
-                startSafely(ctx, Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", thread.address, null)))
-            }) { Px(R.drawable.ic_appels, Modifier.size(30.dp), "Appeler") }
-        }
-        Box(Modifier.fillMaxWidth().height(3.dp).background(Pal.Frame))
-
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            reverseLayout = true,
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(list, key = { it.id }) { m ->
-                Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
-                    val bubble = Modifier.widthIn(max = 270.dp)
-                    T(
-                        m.body,
-                        (if (m.mine) bubble.relief(gold = true) else bubble.window()).padding(horizontal = 14.dp, vertical = 10.dp),
-                        size = 24, color = if (m.mine) Pal.OnGold else Pal.Text,
-                    )
-                    T(
-                        if (m.failed) "Non envoyé" else whenText(m.date),
-                        Modifier.padding(top = 8.dp), size = 18, color = if (m.failed) Pal.GoldHi else Pal.Dim,
-                    )
-                }
-            }
-        }
-
-        Column(
-            Modifier.fillMaxWidth().background(Pal.SlotLo).windowInsetsPadding(WindowInsets.systemBars.onlyBottom()).imePadding()
-                .padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (!canReply) {
-                T("Cet expéditeur n'accepte pas de réponse.", color = Pal.Dim)
-            } else {
-                // Une réponse rapide remplit le champ : rien ne part sans appuyer sur la flèche.
-                if (draft.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    listOf("Dans 10 min", "J'arrive !", "Je t'appelle").forEach { q ->
-                        Btn(q, Modifier.weight(1f), size = 21, height = 44.dp) { draft = q }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Field(draft, "Écrire un SMS", Modifier.weight(1f), single = false) { draft = it }
-                    IconBtn(Modifier.size(50.dp), gold = true, onClick = send) { Px(R.drawable.ui_send, Modifier.size(27.dp), "Envoyer") }
-                }
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------- Inventaire
 
 @Composable
@@ -816,6 +685,8 @@ private fun SetupScreen(resumes: Int, go: Go) {
     var buzz by remember { mutableStateOf(KeyboardPrefs.buzz(ctx)) }
     var trial by remember { mutableStateOf("") }
     var fix by remember { mutableStateOf(KeyboardPrefs.fix(ctx)) }
+    val (become, becomeDialog) = rememberBecomeSms()
+    val smsApp = remember(resumes, SmsStore.version) { SmsStore.isDefault(ctx) }
     val google = remember(resumes) { KeyboardPrefs.systemSpeller(ctx) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         asked++
@@ -863,6 +734,9 @@ private fun SetupScreen(resumes: Int, go: Go) {
                 Quest(R.drawable.ic_meteo, "Double appui", "Éteindre l'écran depuis l'accueil", lock) {
                     startSafely(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
+            }
+            item {
+                Quest(R.drawable.ic_mail, "Appli SMS", "Recevoir et gérer tes SMS dans Château", smsApp, onClick = become)
             }
             item { WeatherOptions(go) }
             item {
@@ -941,6 +815,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
             }
         }
     }
+    becomeDialog()
 }
 
 /** La météo du château : on tape sa ville, sans donner sa position. */

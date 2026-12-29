@@ -115,14 +115,13 @@ fun AppIcon(app: AppEntry, size: Dp) {
     else Px(if (app.sprite != 0) app.sprite else R.drawable.ic_donjon, Modifier.size(size))
 }
 
+val FACES = intArrayOf(
+    R.drawable.face_0, R.drawable.face_1, R.drawable.face_2, R.drawable.face_3,
+    R.drawable.face_4, R.drawable.face_5, R.drawable.face_6, R.drawable.face_7,
+)
+
 /** Portrait toujours identique pour un même nom. */
-fun faceOf(name: String): Int {
-    val faces = intArrayOf(
-        R.drawable.face_0, R.drawable.face_1, R.drawable.face_2, R.drawable.face_3,
-        R.drawable.face_4, R.drawable.face_5, R.drawable.face_6, R.drawable.face_7,
-    )
-    return faces[Math.floorMod(name.hashCode(), faces.size)]
-}
+fun faceOf(name: String): Int = FACES[Math.floorMod(name.hashCode(), FACES.size)]
 
 /** Fenêtre de dialogue : cadre clair aux coins en escalier. */
 fun Modifier.window(fill: Color = Pal.Win): Modifier = drawBehind {

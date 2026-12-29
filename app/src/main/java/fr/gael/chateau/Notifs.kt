@@ -109,7 +109,8 @@ class NotifService : NotificationListenerService() {
 
     private fun convert(sbn: StatusBarNotification): Notif? {
         val n = sbn.notification ?: return null
-        if (sbn.packageName == packageName) return null
+        // Nos propres notifications : seulement les SMS.
+        if (sbn.packageName == packageName && sbn.tag != SmsNotifs.TAG) return null
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return null
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
