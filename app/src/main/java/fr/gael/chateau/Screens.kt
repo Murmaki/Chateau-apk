@@ -853,7 +853,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
                     }
                 }
             }
-            if (!notifs || !sms || !lock) item {
+            if (!notifs || !sms || !lock || !smsApp || !dialer) item {
                 Column(Modifier.fillMaxWidth().window().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     T("Android bloque une ligne ?", color = Pal.GoldHi, size = 24)
                     T("C'est normal pour un APK installé à la main. Ouvre la fiche de l'appli, touche les trois points en haut à droite, puis « Autoriser les paramètres restreints ».")

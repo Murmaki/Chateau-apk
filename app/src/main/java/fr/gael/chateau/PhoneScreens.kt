@@ -85,6 +85,7 @@ fun rememberPhoneAccess(): () -> Unit {
 fun rememberBecomePhone(): Pair<() -> Unit, @Composable () -> Unit> {
     val ctx = LocalContext.current
     var ask by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf(false) }
     val alerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         SmsStore.permissionsChanged()
@@ -97,12 +98,12 @@ fun rememberBecomePhone(): Pair<() -> Unit, @Composable () -> Unit> {
             if (Build.VERSION.SDK_INT >= 34 && ctx.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == false) {
                 startSafely(ctx, Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", ctx.packageName, null)))
             }
-        }
+        } else refused = true
     }
     val start: () -> Unit = {
         val intent = PhoneStore.askDefault(ctx)
         if (intent == null) Toast.makeText(ctx, "Ce téléphone ne permet pas de changer d'appli Téléphone", Toast.LENGTH_LONG).show()
-        else runCatching { role.launch(intent) }
+        else runCatching { role.launch(intent) }.onFailure { refused = true }
     }
     val dialog: @Composable () -> Unit = {
         if (ask) Ask(
@@ -113,6 +114,7 @@ fun rememberBecomePhone(): Pair<() -> Unit, @Composable () -> Unit> {
                 "Oui", start,
             ),
         ) { ask = false }
+        if (refused) RoleRefused("Appli Téléphone") { refused = false }
     }
     return Pair({ ask = true }, dialog)
 }

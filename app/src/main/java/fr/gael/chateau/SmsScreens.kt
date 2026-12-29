@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.provider.ContactsContract
 import android.telephony.SmsMessage
 import android.text.format.DateUtils
@@ -166,11 +167,29 @@ fun Ask(q: Question, onClose: () -> Unit) {
     }
 }
 
+/** Android refuse parfois sans rien afficher : on explique quoi faire au lieu de laisser croire que rien ne se passe. */
+@Composable
+fun RoleRefused(what: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    Menu(
+        "Android n'a pas accepté",
+        listOf(
+            Choice("1. Ouvrir la fiche") { Apps.info(ctx, ctx.packageName) },
+            Choice("2. Choisir à la main") { startSafely(ctx, Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) },
+            Choice("Plus tard") {},
+        ),
+        note = "Si tu as touché Annuler, recommence simplement. Sinon : dans la fiche, touche les trois points en haut à droite, puis " +
+            "« Autoriser les paramètres restreints ». Reviens ici et choisis à la main : $what, puis Château.",
+        onClose = onClose,
+    )
+}
+
 /** Demande à Android de faire de Château l'appli SMS, après avoir dit ce que ça change. */
 @Composable
 fun rememberBecomeSms(): Pair<() -> Unit, @Composable () -> Unit> {
     val ctx = LocalContext.current
     var ask by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf(false) }
     val alerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         SmsStore.permissionsChanged()
@@ -178,12 +197,12 @@ fun rememberBecomeSms(): Pair<() -> Unit, @Composable () -> Unit> {
         if (SmsStore.isDefault(ctx)) {
             SmsNotifs.prepare(ctx)
             if (Build.VERSION.SDK_INT >= 33) alerts.launch("android.permission.POST_NOTIFICATIONS")
-        }
+        } else refused = true
     }
     val start: () -> Unit = {
         val intent = SmsStore.askDefault(ctx)
         if (intent == null) toast(ctx, "Ce téléphone ne permet pas de changer d'appli SMS")
-        else runCatching { role.launch(intent) }.onFailure { toast(ctx, "Réglage introuvable sur ce téléphone") }
+        else runCatching { role.launch(intent) }.onFailure { refused = true }
     }
     val dialog: @Composable () -> Unit = {
         if (ask) Ask(
@@ -195,6 +214,7 @@ fun rememberBecomeSms(): Pair<() -> Unit, @Composable () -> Unit> {
                 "Oui", start,
             ),
         ) { ask = false }
+        if (refused) RoleRefused("Appli SMS") { refused = false }
     }
     return Pair({ ask = true }, dialog)
 }
