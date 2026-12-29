@@ -41,8 +41,8 @@ class MainActivity : ComponentActivity() {
     private var resumes by mutableIntStateOf(0)
     private var loading: Job? = null
 
-    /** L'accueil est visible : les animations tournent seulement dans ce cas. */
-    private var visible by mutableStateOf(false)
+    /** L'accueil est onScreen : les animations tournent seulement dans ce cas. */
+    private var onScreen by mutableStateOf(false)
     private var gate by mutableStateOf(GateState.Open)
     private var front = false
     private var leftAt = 0L
@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
             screen = Screen.Setup
         }
         setContent {
-            ChateauApp(screen, resumes, visible, gate, onGateOpen = { gate = GateState.Open }) { screen = it }
+            ChateauApp(screen, resumes, onScreen, gate, onGateOpen = { gate = GateState.Open }) { screen = it }
         }
     }
 
@@ -116,11 +116,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        visible = true
+        onScreen = true
     }
 
     override fun onStop() {
-        visible = false
+        onScreen = false
         super.onStop()
     }
 
