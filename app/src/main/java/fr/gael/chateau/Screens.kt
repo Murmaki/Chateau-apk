@@ -719,6 +719,11 @@ private fun SetupScreen(resumes: Int, go: Go) {
     val lock = remember(resumes) { LockService.enabled(ctx) }
     var animated by remember { mutableStateOf(Motion.wanted(ctx)) }
     var shadeHelp by remember { mutableStateOf(false) }
+    // Dans les Options, la zone de glissement se voit : pratique pour vérifier qu'elle est bien là.
+    DisposableEffect(Unit) {
+        LockService.tint(true)
+        onDispose { LockService.tint(false) }
+    }
     var shade by remember { mutableStateOf(LockService.shadeWanted(ctx)) }
     // Le choix du clavier s'ouvre dans une petite fenêtre : on revérifie quand elle se ferme.
     val focused = LocalWindowInfo.current.isWindowFocused
@@ -786,7 +791,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
             if (LockService.supported) item {
                 Quest(
                     R.drawable.ic_cloud, "Volet du château",
-                    if (!lock) "Il manque une autorisation : touche ici" else if (!LockService.awake) "Android l'a endormi : touche ici" else "Glisse depuis le tout haut de l'écran",
+                    if (!lock) "Il manque une autorisation : touche ici" else if (!LockService.awake) "Android l'a endormi : touche ici" else if (LockService.blocked) "Ton geste est senti, mais Android bloque le volet" else "Glisse depuis la bande dorée, tout en haut",
                     lock && shade && LockService.awake, if (lock && LockService.awake) (if (shade) "Oui" else "Non") else null,
                 ) {
                     if (!lock || !LockService.awake) shadeHelp = true

@@ -1,1 +1,1 @@
-Le volet du château dit maintenant ce qui lui manque pour remplacer celui du téléphone. Sur l'accueil, glisse vers le bas : il s'ouvre sans autorisation.
+Le volet du château s'ouvre enfin en glissant depuis le haut de l'écran. Dans Options, la zone à toucher se voit en doré.

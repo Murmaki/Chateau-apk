@@ -25,7 +25,6 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.content.ContextCompat
@@ -166,20 +165,8 @@ class LockService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         if (Build.VERSION.SDK_INT >= 30) p.fitInsetsTypes = 0
         val v = Strip(this)
-        // Appli en plein écran : la bande laisse passer les appuis.
-        // On ne s'y fie que si la barre du haut a déjà été vue : certains téléphones ne la signalent jamais à cette bande.
-        var known = false
-        if (Build.VERSION.SDK_INT >= 30) v.setOnApplyWindowInsetsListener { view, insets ->
-            val bar = insets.isVisible(WindowInsets.Type.statusBars())
-            known = known || bar
-            val flags = if (bar || !known) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            if (flags != p.flags) {
-                p.flags = flags
-                main.post { if (strip === view) runCatching { wm.updateViewLayout(view, p) } }
-            }
-            insets
-        }
+        // Pas de détection du plein écran ici : une fenêtre posée au-dessus de la barre d'état la croit toujours absente.
+        if (tinted) v.setBackgroundColor(0xB0FFAE52.toInt())
         if (runCatching { wm.addView(v, p) }.isSuccess) strip = v
     }
 
@@ -211,7 +198,10 @@ class LockService : AccessibilityService() {
             return
         }
         ShadeActivity.open(this)
-        main.postDelayed({ if (instance === this && !ShadeActivity.seen) performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }, 1_200)
+        main.postDelayed({
+            blocked = !ShadeActivity.seen
+            if (instance === this && blocked) performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        }, 1_200)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -246,6 +236,17 @@ class LockService : AccessibilityService() {
 
         /** Android a bien lancé le service, pas seulement coché la case. */
         val awake get() = instance != null
+
+        /** Le glissement a été senti, mais Android a refusé d'ouvrir le volet. */
+        var blocked = false
+            private set
+        private var tinted = false
+
+        /** Colorie la zone de glissement, pour la voir depuis les Options. */
+        fun tint(on: Boolean) {
+            tinted = on
+            instance?.strip?.setBackgroundColor(if (on) 0xB0FFAE52.toInt() else 0)
+        }
 
         /** Au retour sur l'accueil, on remet la bande si elle manque. */
         fun check() {
