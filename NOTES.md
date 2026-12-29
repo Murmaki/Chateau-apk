@@ -1,1 +1,1 @@
-Bruits de touches au clavier (pierre, bois ou rétro) et la herse qui tombe quand l'écran s'éteint.
+Tes messages envoyés s'affichent tout de suite dans la conversation, avec le son d'une flèche et « Envoyé ».

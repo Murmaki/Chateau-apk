@@ -79,6 +79,19 @@ fun Modifier.unfold(key: Any?): Modifier = composed {
     graphicsLayer { scaleY = (ceil(a.value * 7) / 7).coerceIn(0.05f, 1f) }
 }
 
+/** Le message qu'on vient d'envoyer monte depuis le champ, comme une flèche. */
+fun Modifier.shoot(on: Boolean): Modifier = composed {
+    val play = LocalMotion.current
+    val a = remember { Animatable(if (on && play) 0f else 1f) }
+    LaunchedEffect(Unit) { a.animateTo(1f, tween(260)) }
+    graphicsLayer {
+        val step = floor(a.value * 8) / 8
+        translationY = (1 - step) * 90.dp.toPx()
+        translationX = (1 - step) * 26.dp.toPx()
+        alpha = (0.35f + step).coerceAtMost(1f)
+    }
+}
+
 /** L'objet choisi flotte doucement. */
 fun Modifier.bob(on: Boolean): Modifier = composed {
     if (!on || !LocalMotion.current) return@composed Modifier

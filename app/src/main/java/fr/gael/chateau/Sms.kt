@@ -306,10 +306,9 @@ object SmsStore {
     }
 
     /** Les derniers messages, du plus récent au plus ancien, SMS et MMS mélangés. */
-    fun messages(ctx: Context, thread: Long): List<Sms> {
-        if (!canRead(ctx) || thread <= 0) return emptyList()
+    fun messages(ctx: Context, thread: Long, address: String? = null): List<Sms> {
         val out = ArrayList<Sms>()
-        runCatching {
+        if (canRead(ctx) && thread > 0) runCatching {
             ctx.contentResolver.query(
                 Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
                 "${Telephony.Sms.THREAD_ID} = ?", arrayOf(thread.toString()), "${Telephony.Sms.DATE} DESC",
@@ -328,7 +327,8 @@ object SmsStore {
                 }
             }
         }
-        runCatching { out += Mms.messages(ctx, thread) }
+        if (canRead(ctx) && thread > 0) runCatching { out += Mms.messages(ctx, thread) }
+        out += Outbox.missing(ctx, thread, address, out)
         return out.sortedByDescending { it.date }
     }
 
@@ -390,7 +390,16 @@ object SmsStore {
         changed()
     }
 
-    fun delete(ctx: Context, m: Sms): Boolean =
+    fun delete(ctx: Context, m: Sms): Boolean {
+        if (m.id < 0) {
+            Outbox.remove(ctx, setOf(-m.id))
+            changed()
+            return true
+        }
+        return deleteRow(ctx, m)
+    }
+
+    private fun deleteRow(ctx: Context, m: Sms): Boolean =
         isDefault(ctx) && runCatching { ctx.contentResolver.delete(m.uri, null, null) > 0 }.getOrDefault(false).also { changed() }
 
     fun deleteThread(ctx: Context, thread: Long): Boolean {
@@ -398,6 +407,7 @@ object SmsStore {
         return runCatching {
             ctx.contentResolver.delete(ContentUris.withAppendedId(Uri.parse("content://mms-sms/conversations"), thread), null, null)
             SmsPrefs.forget(ctx, thread)
+            Outbox.forgetThread(ctx, thread)
             SmsNotifs.cancel(ctx, thread)
         }.isSuccess.also { changed() }
     }
@@ -431,13 +441,13 @@ object SmsStore {
     }
 
     /** Envoie un SMS avec la carte SIM par défaut. Renvoie false si l'envoi n'a pas pu partir. */
-    fun send(context: Context, address: String, text: String): Boolean {
+    fun send(context: Context, address: String, text: String, outbox: Long = 0L): Boolean {
         val ctx = context.applicationContext
         if (!has(ctx, Manifest.permission.SEND_SMS)) return false
         // L'appli SMS par défaut range elle-même ses messages envoyés ; sinon Android s'en charge.
         val row = if (!isDefault(ctx)) null else runCatching {
             ctx.contentResolver.insert(
-                Telephony.Sms.CONTENT_URI,
+                Telephony.Sms.Outbox.CONTENT_URI,
                 ContentValues().apply {
                     put(Telephony.Sms.ADDRESS, address)
                     put(Telephony.Sms.BODY, text)
@@ -448,7 +458,7 @@ object SmsStore {
                     put(Telephony.Sms.THREAD_ID, Telephony.Threads.getOrCreateThreadId(ctx, address))
                 },
             )
-        }.getOrNull()
+        }.onFailure { Log.e(TAG, "Envoi non rangé dans le téléphone", it) }.getOrNull()
         val ok = runCatching {
             val manager = manager(ctx)
             val parts = manager.divideMessage(text)
@@ -456,7 +466,7 @@ object SmsStore {
             val sent = ArrayList<PendingIntent>()
             for (i in parts.indices) {
                 val intent = Intent(ctx, SmsSent::class.java).setAction("envoi_${base}_$i")
-                    .putExtra("ligne", row?.toString()).putExtra("fin", i == parts.size - 1)
+                    .putExtra("ligne", row?.toString()).putExtra("fin", i == parts.size - 1).putExtra("envoi", outbox)
                 sent += PendingIntent.getBroadcast(ctx, base + i, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
             }
             manager.sendMultipartTextMessage(address, null, parts, sent, null)

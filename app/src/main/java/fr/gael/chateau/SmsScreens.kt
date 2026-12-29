@@ -597,7 +597,7 @@ fun ThreadScreen(thread: Screen.Thread, resumes: Int, onScreen: Boolean, go: Go)
         value = withContext(Dispatchers.IO) { addresses.singleOrNull()?.let { SmsStore.contact(app, it) } }
     }
     val list by produceState(emptyList<Sms>(), thread.id, version) {
-        value = withContext(Dispatchers.IO) { SmsStore.messages(app, thread.id) }
+        value = withContext(Dispatchers.IO) { SmsStore.messages(app, thread.id, addresses.singleOrNull()) }
     }
     val newest = list.firstOrNull()?.key
     LaunchedEffect(newest, onScreen) {
@@ -629,6 +629,8 @@ fun ThreadScreen(thread: Screen.Thread, resumes: Int, onScreen: Boolean, go: Go)
             } else toast(ctx, error)
         }
     }
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Outbox.prepareSound(app) } }
     val send: () -> Unit = {
         val text = draft.trim()
         val pic = photo
@@ -636,8 +638,13 @@ fun ThreadScreen(thread: Screen.Thread, resumes: Int, onScreen: Boolean, go: Go)
             busy || (text.isEmpty() && pic == null) -> Unit
             (pic != null || addresses.size > 1) && !isDefault -> become()
             pic != null || addresses.size > 1 -> sendMms(text, pic)
-            SmsStore.send(app, addresses.first(), text) -> draft = ""
-            else -> toast(ctx, "SMS non envoyé : vérifie l'autorisation dans Options")
+            !SmsStore.has(app, android.Manifest.permission.SEND_SMS) -> toast(ctx, "SMS non envoyé : vérifie l'autorisation dans Options")
+            else -> {
+                Outbox.send(app, thread.id, addresses.first(), text)
+                Outbox.playSound(app)
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                draft = ""
+            }
         }
     }
     val openLink: (String) -> Unit = { link ->
@@ -686,7 +693,8 @@ fun ThreadScreen(thread: Screen.Thread, resumes: Int, onScreen: Boolean, go: Go)
             itemsIndexed(list, key = { _, m -> m.key }) { i, m ->
                 val newer = list.getOrNull(i - 1)
                 val older = list.getOrNull(i + 1)
-                Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+                val fresh = m.mine && m.id < 0 && System.currentTimeMillis() - m.date < 1_500
+                Column(Modifier.shoot(fresh).fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
                     if (older == null || dayOf(older.date) != dayOf(m.date)) {
                         T(dayText(m.date), Modifier.fillMaxWidth().padding(vertical = 10.dp), size = 20, color = Pal.GoldHi, align = TextAlign.Center)
                     }
@@ -711,7 +719,7 @@ fun ThreadScreen(thread: Screen.Thread, resumes: Int, onScreen: Boolean, go: Go)
                         when (m.status) {
                             Status.Failed -> "Non envoyé, touche pour réessayer"
                             Status.Sending -> "Envoi..."
-                            else -> hour(m.date)
+                            else -> if (m.mine && list.firstOrNull { it.mine } === m) "Envoyé, ${hour(m.date)}" else hour(m.date)
                         },
                         Modifier.padding(top = 7.dp, bottom = 4.dp), size = 18, color = if (m.status == Status.Failed) Pal.GoldHi else Pal.Dim,
                     )
@@ -778,8 +786,10 @@ fun ThreadScreen(thread: Screen.Thread, resumes: Int, onScreen: Boolean, go: Go)
                 val error = withContext(Dispatchers.IO) {
                     val problem = when {
                         m.mms -> Mms.send(app, addresses, m.body, m.photos.firstOrNull())
-                        SmsStore.send(app, addresses.first(), m.body) -> null
-                        else -> "SMS non envoyé"
+                        else -> {
+                            Outbox.send(app, thread.id, addresses.first(), m.body)
+                            null
+                        }
                     }
                     if (problem == null) SmsStore.delete(app, m)
                     problem

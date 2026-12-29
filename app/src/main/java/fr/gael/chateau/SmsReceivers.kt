@@ -101,10 +101,12 @@ class SmsSent : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ctx = context.applicationContext
         val row = intent.getStringExtra("ligne")?.let { Uri.parse(it) }
+        val last = intent.getBooleanExtra("fin", true)
+        if (resultCode != Activity.RESULT_OK || last) Outbox.settle(ctx, intent.getLongExtra("envoi", 0L), resultCode == Activity.RESULT_OK)
         if (resultCode != Activity.RESULT_OK) {
             row?.let { SmsStore.setType(ctx, it, Telephony.Sms.MESSAGE_TYPE_FAILED) }
             Toast.makeText(ctx, "SMS non envoyé", Toast.LENGTH_LONG).show()
-        } else if (row != null && intent.getBooleanExtra("fin", true)) {
+        } else if (row != null && last) {
             work {
                 // Si un morceau a échoué, le message reste marqué comme raté.
                 val type = ctx.contentResolver.query(row, arrayOf(Telephony.Sms.TYPE), null, null, null)?.use { if (it.moveToFirst()) it.getInt(0) else -1 }
