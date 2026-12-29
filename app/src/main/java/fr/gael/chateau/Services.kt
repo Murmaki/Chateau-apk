@@ -118,7 +118,10 @@ object Wallpapers {
     }.getOrDefault(false)
 }
 
-/** Éteint l'écran et ouvre le volet du château. Ce service n'écoute rien et ne lit rien de ce qui s'affiche. */
+/**
+ * Éteint l'écran et ouvre le volet du château. Android le prévient seulement quand une fenêtre du système s'ouvre
+ * (jamais celles des applis) : il n'en regarde que le titre, pour reconnaître le volet du téléphone, et ne garde rien.
+ */
 class LockService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private var strip: View? = null
@@ -180,8 +183,15 @@ class LockService : AccessibilityService() {
                 MotionEvent.ACTION_DOWN -> {
                     from = e.rawY
                     done = false
+                    Report.touched++
                 }
-                MotionEvent.ACTION_MOVE -> if (!done && e.rawY - from > 14 * resources.displayMetrics.density) {
+                // Le téléphone a repris le geste en cours de route : on ouvre quand même.
+                MotionEvent.ACTION_CANCEL -> if (!done) {
+                    done = true
+                    Report.stolen++
+                    pull()
+                }
+                MotionEvent.ACTION_MOVE -> if (!done && e.rawY - from > 6 * resources.displayMetrics.density) {
                     done = true
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     pull()
@@ -194,17 +204,54 @@ class LockService : AccessibilityService() {
     /** Premier glissement : le volet du château. Un deuxième, volet ouvert : celui du téléphone. */
     private fun pull() {
         if (ShadeActivity.shown) {
-            performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+            letSystem(GLOBAL_ACTION_QUICK_SETTINGS)
             return
         }
+        pulledAt = SystemClock.uptimeMillis()
+        letUntil = 0L
         ShadeActivity.open(this)
         main.postDelayed({
             blocked = !ShadeActivity.seen
-            if (instance === this && blocked) performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            if (blocked) Report.refused++ else Report.opened++
+            if (instance === this && blocked) letSystem(GLOBAL_ACTION_NOTIFICATIONS)
         }, 1_200)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** Titres que le téléphone donne à son propre volet, dans sa langue. */
+    private val titles by lazy {
+        val res = runCatching { packageManager.getResourcesForApplication(SYSTEM) }.getOrNull()
+        val own = listOf("accessibility_desc_notification_shade", "accessibility_desc_quick_settings").mapNotNull { name ->
+            runCatching { res!!.getString(res.getIdentifier(name, "string", SYSTEM)) }.getOrNull()
+        }
+        (own + listOf("volet des notifications", "volet de notification", "notification shade", "réglages rapides", "paramètres rapides", "quick settings"))
+            .map { it.lowercase().trim().trimEnd('.') }.filter { it.length > 5 }.distinct()
+    }
+
+    /** Le volet du téléphone s'est ouvert malgré la bande : on le referme et on ouvre celui du château. */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.packageName != SYSTEM) return
+        val title = (event.text.map { it?.toString().orEmpty() } + event.contentDescription?.toString().orEmpty()).joinToString(" ").lowercase()
+        if (titles.none { it in title }) return
+        Report.system++
+        val now = SystemClock.uptimeMillis()
+        if (now < letUntil || !shadeWanted(this) || locked() || Build.VERSION.SDK_INT < 31) return
+        if (resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT) return
+        performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        if (now - pulledAt > 1_500) {
+            Report.swapped++
+            pull()
+        }
+    }
+
+    private var pulledAt = 0L
+
+    /** Volet du téléphone demandé exprès : on le laisse tranquille un moment. */
+    private var letUntil = 0L
+
+    private fun letSystem(action: Int): Boolean {
+        letUntil = SystemClock.uptimeMillis() + 20_000
+        return performGlobalAction(action)
+    }
 
     override fun onInterrupt() = Unit
 
@@ -217,7 +264,21 @@ class LockService : AccessibilityService() {
     }
 
     companion object {
+        private const val SYSTEM = "com.android.systemui"
         private var instance: LockService? = null
+
+        /** Ce qui se passe quand tu glisses depuis le haut, pour comprendre ce qui bloque. Rien n'est envoyé. */
+        fun report(ctx: Context): String {
+            val s = instance?.strip
+            val band = when {
+                instance == null -> "service arrêté"
+                s == null -> "bande absente"
+                !s.isAttachedToWindow -> "bande refusée"
+                else -> "bande ${s.width} x ${s.height}"
+            }
+            return "Diagnostic : $band, Android ${Build.VERSION.RELEASE}. Appuis ${Report.touched}, repris ${Report.stolen}, " +
+                "ouverts ${Report.opened}, bloqués ${Report.refused}. Volet du téléphone vu ${Report.system}, remplacé ${Report.swapped}."
+        }
 
         val supported get() = Build.VERSION.SDK_INT >= 28
 
@@ -254,9 +315,19 @@ class LockService : AccessibilityService() {
         }
 
         /** Ouvre le volet d'origine du téléphone. */
-        fun original(): Boolean = instance?.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) == true
+        fun original(): Boolean = instance?.letSystem(GLOBAL_ACTION_QUICK_SETTINGS) == true
 
         fun lock(): Boolean =
             Build.VERSION.SDK_INT >= 28 && instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
     }
+}
+
+/** Compteurs du volet, remis à zéro à chaque démarrage. */
+private object Report {
+    var touched = 0
+    var stolen = 0
+    var opened = 0
+    var refused = 0
+    var system = 0
+    var swapped = 0
 }

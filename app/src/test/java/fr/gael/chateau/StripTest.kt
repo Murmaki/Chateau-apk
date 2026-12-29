@@ -31,4 +31,28 @@ class StripTest {
         }
         assertEquals(ShadeActivity::class.java.name, shadowOf(service).nextStartedActivity?.component?.className)
     }
+
+    private fun event(from: String, title: String) = android.view.accessibility.AccessibilityEvent.obtain(
+        android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+    ).apply {
+        packageName = from
+        text.add(title)
+    }
+
+    @Test
+    fun remplace() {
+        val service = Robolectric.setupService(LockService::class.java)
+        LockService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+        SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 60_000)
+        service.onAccessibilityEvent(event("com.android.systemui", "Volume"))
+        service.onAccessibilityEvent(event("exemple.appli", "Volet des notifications."))
+        assertEquals(null, shadowOf(service).nextStartedActivity)
+        service.onAccessibilityEvent(event("com.android.systemui", "Volet des notifications."))
+        assertEquals(ShadeActivity::class.java.name, shadowOf(service).nextStartedActivity?.component?.className)
+        // Demandé exprès : on n'y touche plus.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(5))
+        LockService.original()
+        service.onAccessibilityEvent(event("com.android.systemui", "Volet des notifications."))
+        assertEquals(null, shadowOf(service).nextStartedActivity)
+    }
 }

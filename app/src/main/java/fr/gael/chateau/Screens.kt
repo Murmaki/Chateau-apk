@@ -801,6 +801,15 @@ private fun SetupScreen(resumes: Int, go: Go) {
                     }
                 }
             }
+            if (lock && shade) item {
+                val report by produceState(LockService.report(ctx)) {
+                    while (true) {
+                        delay(500)
+                        value = LockService.report(ctx)
+                    }
+                }
+                T(report, Modifier.fillMaxWidth().window().padding(14.dp), size = 20, color = Pal.Dim)
+            }
             item { BannerOptions(resumes) }
             item {
                 Quest(R.drawable.ic_appels, "Téléphone", "Voir ton journal et appeler depuis Château", phone, onClick = phoneAccess)
