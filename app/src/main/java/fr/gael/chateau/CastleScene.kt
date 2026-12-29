@@ -202,7 +202,7 @@ class CastleScene private constructor(ctx: Context) {
     }
 
     private fun fog(c: Canvas, u: Float, rows: Float, s: Double, day: Boolean) {
-        val color = if (day) 0x3CE2E8EE else 0x34A9B6CF
+        val color: Long = if (day) 0x3CE2E8EE else 0x34A9B6CF
         for (i in 0 until 9) {
             val y = rows - 100 + i * 11
             val x = floor(14 * sin(s * 0.12 * (1 + i % 3) + i * 1.9)).toFloat()
