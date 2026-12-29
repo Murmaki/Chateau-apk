@@ -35,12 +35,8 @@ val LocalMotion = compositionLocalOf { true }
 /** Heure d'ouverture de l'écran affiché : seules ses premières lignes arrivent en glissant. */
 val LocalOpened = compositionLocalOf { 0L }
 
-/** Arrête les touchers, sans être un bouton. */
-fun Modifier.block(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) awaitPointerEvent().changes.forEach { it.consume() }
-    }
-}
+/** Protège ce qui est derrière. Rien n'est consommé : ça annulerait les appuis sur les boutons du dessus. */
+fun Modifier.block(): Modifier = pointerInput(Unit) { }
 
 /** Un vrai bouton de jeu : il s'enfonce sous le doigt. */
 @OptIn(ExperimentalFoundationApi::class)
