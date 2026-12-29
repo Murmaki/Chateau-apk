@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -135,7 +138,7 @@ fun Modifier.window(fill: Color = Pal.Win): Modifier = drawBehind {
 }
 
 /** Case ou bouton en relief. */
-fun Modifier.relief(gold: Boolean = false): Modifier = drawBehind {
+fun Modifier.relief(gold: Boolean = false, down: Boolean = false): Modifier = drawBehind {
     val p = 3.dp.toPx()
     val w = size.width
     val h = size.height
@@ -143,15 +146,19 @@ fun Modifier.relief(gold: Boolean = false): Modifier = drawBehind {
     val lo = if (gold) Pal.GoldLo else Pal.SlotLo
     drawRect(hi, Offset(-p, 0f), Size(p, h))
     drawRect(hi, Offset(0f, -p), Size(w, p))
-    drawRect(lo, Offset(w, 0f), Size(p, h))
-    drawRect(lo, Offset(0f, h), Size(w, p))
-    drawRect(if (gold) Pal.Gold else Pal.Slot)
+    if (!down) {
+        drawRect(lo, Offset(w, 0f), Size(p, h))
+        drawRect(lo, Offset(0f, h), Size(w, p))
+    }
+    drawRect(if (gold) Pal.Gold else if (down) Pal.Pick else Pal.Slot)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.tap(label: String? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier = composed {
-    combinedClickable(
-        interactionSource = remember { MutableInteractionSource() },
+    val source = remember { MutableInteractionSource() }
+    val down by source.collectIsPressedAsState()
+    graphicsLayer { translationY = if (down) 2.dp.toPx() else 0f }.combinedClickable(
+        interactionSource = source,
         indication = null,
         onClickLabel = label,
         role = SemRole.Button,
@@ -162,14 +169,14 @@ fun Modifier.tap(label: String? = null, onLong: (() -> Unit)? = null, onClick: (
 
 @Composable
 fun Btn(text: String, modifier: Modifier = Modifier, gold: Boolean = false, size: Int = 24, height: Dp = 50.dp, onClick: () -> Unit) {
-    Box(modifier.height(height).relief(gold).tap(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.height(height).button(gold, onClick), contentAlignment = Alignment.Center) {
         T(text, size = size, color = if (gold) Pal.OnGold else Pal.Text, lines = 1)
     }
 }
 
 @Composable
 fun IconBtn(modifier: Modifier = Modifier, gold: Boolean = false, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier.relief(gold).tap(onClick = onClick), contentAlignment = Alignment.Center, content = content)
+    Box(modifier.button(gold, onClick), contentAlignment = Alignment.Center, content = content)
 }
 
 @Composable

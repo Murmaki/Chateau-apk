@@ -238,6 +238,18 @@ class CastleScene private constructor(ctx: Context) {
             val wave = if (i < 2) 0 else floor(sin(t / 260.0 - i * 0.8) + 0.5).toInt()
             px(80 + i, 4 + wave, 1, 4, if (wave < 0) 0xFFE8536C else 0xFFD9415B)
         }
+        // Un garde fait sa ronde sur les remparts ; les tours le cachent au passage.
+        if (t > 0L) {
+            val walk = (t / 260L % 150L).toInt()
+            val gx = if (walk < 75) 28 + walk else 28 + 150 - walk
+            if (gx in 33..40 || gx in 60..65 || gx in 93..95) {
+                px(gx, 46, 2, 2, 0xFFF2C6A0)
+                px(gx, 45, 2, 1, 0xFF9AA9BD)
+                px(gx, 48, 2, 3, 0xFFB84A66)
+                px(gx + walk % 2, 51, 1, 1, 0xFF1A1420)
+                px(if (walk < 75) gx + 2 else gx - 1, 43, 1, 8, 0xFFB9C3DA)
+            }
+        }
         windows.forEachIndexed { i, (x, y) ->
             val on = i < lit
             if (on) px(x - 2, y - 2, 7, 9, 0x30FFAE52)

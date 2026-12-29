@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateUtils
 import android.view.inputmethod.InputMethodManager
@@ -43,8 +44,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -86,7 +88,12 @@ typealias Go = (Screen) -> Unit
 fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, onGateOpen: () -> Unit, go: Go) {
     val density = LocalDensity.current
     // Une très grande taille de texte casserait les cases : on la limite.
+    val ctx = LocalContext.current
+    val motion = remember(resumes, screen) { Motion.allowed(ctx) }
+    val opened = remember(screen) { SystemClock.uptimeMillis() }
     CompositionLocalProvider(
+        LocalMotion provides motion,
+        LocalOpened provides opened,
         LocalDensity provides Density(density.density, density.fontScale.coerceIn(0.85f, 1.15f)),
     ) {
         BackHandler {
@@ -105,6 +112,7 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
                 is Screen.Inventory -> InventoryScreen(screen.kind, go)
                 Screen.Setup -> SetupScreen(resumes, go)
             }
+            Dissolve(screen)
             if (screen == Screen.Home || screen == Screen.Setup) UpdateDialog()
             Gate(gate, onGateOpen)
         }
@@ -135,6 +143,8 @@ private const val CLAUDE = "com.anthropic.claude"
 
 private class Slot(val name: String, val sprite: Int, val x: Int, val y: Int, val role: Role?, val pkg: String? = null)
 
+private val HOP = intArrayOf(4, 8, 10, 8, 4, 0, 3, 5, 3, 0)
+
 /** Neuf cases à égale distance, en rond autour de la lune. */
 private val slots = listOf(
     Slot("Appels", R.drawable.ic_appels, 195, 28, Role.Appels),
@@ -149,10 +159,11 @@ private val slots = listOf(
 )
 
 @Composable
-private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) {
+private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go) {
     val ctx = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var battery by remember { mutableIntStateOf(100) }
+    var charging by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
@@ -161,6 +172,7 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
                     val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, 100)
                     val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
                     battery = level * 100 / scale
+                    charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
                 }
             }
         }
@@ -196,7 +208,21 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
         }
     }
 
-    LivingScene(notifs.size, visible && moving)
+    LivingScene(notifs.size, onScreen && moving)
+
+    // Une case qui a du nouveau sautille de temps en temps.
+    var hop by remember { mutableIntStateOf(0) }
+    val hopping = onScreen && moving && notifs.isNotEmpty()
+    LaunchedEffect(hopping) {
+        hop = 0
+        while (hopping) {
+            delay(2_600)
+            for (h in HOP) {
+                hop = h
+                delay(55)
+            }
+        }
+    }
 
     Column(
         Modifier.fillMaxSize()
@@ -215,7 +241,27 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val full = (battery + 10) / 20
-            repeat(5) { Px(if (it < full) R.drawable.heart_on else R.drawable.heart_off, Modifier.size(21.dp, 18.dp)) }
+            // En charge, le prochain cœur se remplit ; presque vide, les cœurs battent.
+            val alive = moving && onScreen && (charging || battery <= 20)
+            var beat by remember { mutableStateOf(false) }
+            LaunchedEffect(alive) {
+                beat = false
+                while (alive) {
+                    delay(450)
+                    beat = !beat
+                }
+            }
+            repeat(5) {
+                val on = it < full || (charging && beat && it == full.coerceAtMost(4))
+                Px(
+                    if (on) R.drawable.heart_on else R.drawable.heart_off,
+                    Modifier.size(21.dp, 18.dp).graphicsLayer {
+                        val s = if (beat && !charging && on) 1.25f else 1f
+                        scaleX = s
+                        scaleY = s
+                    },
+                )
+            }
             T("$battery %", Modifier.padding(start = 6.dp), lines = 1, shadow = true)
             val weather = WeatherStore.now
             T(
@@ -250,7 +296,10 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(Modifier.padding(3.dp).size(52.dp).relief(), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.padding(3.dp).graphicsLayer { if (badge > 0) translationY = -hop.dp.toPx() }.size(52.dp).relief(),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             if (shown != null) AppIcon(shown, 36.dp) else Px(slot.sprite, Modifier.size(36.dp))
                             if (badge > 0) {
                                 Box(
@@ -275,7 +324,7 @@ private fun HomeScreen(resumes: Int, visible: Boolean, gate: GateState, go: Go) 
         }
 
         val message = notifs.firstOrNull { it.isMessage } ?: notifs.firstOrNull()
-        val box = Modifier.padding(horizontal = 22.dp, vertical = 14.dp).fillMaxWidth().window()
+        val box = Modifier.padding(horizontal = 22.dp, vertical = 14.dp).fillMaxWidth().unfold(message?.key).window()
         when {
             !allowed -> Dialogue(
                 box, R.drawable.ic_mail, "Le garde du château", "",
@@ -369,9 +418,9 @@ private fun Picker(title: String, onClose: () -> Unit, onReset: () -> Unit, onPi
         Btn("D'origine", Modifier.weight(1f), gold = true, onClick = onReset)
     }) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().window(), contentPadding = PaddingValues(vertical = 6.dp)) {
-            items(Apps.all, key = { it.id }) { app ->
+            itemsIndexed(Apps.all, key = { _, a -> a.id }) { i, app ->
                 Row(
-                    Modifier.fillMaxWidth().tap { onPick(app) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                    Modifier.enter(i).fillMaxWidth().tap { onPick(app) }.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -394,10 +443,10 @@ private fun UpdateDialog() {
     val busy = Updates.step == Updates.Step.Download
     BackHandler { if (!busy) Updates.no(ctx) }
     Box(
-        Modifier.fillMaxSize().background(Color(0xB3070A18)).tap { }.padding(horizontal = 28.dp),
+        Modifier.fillMaxSize().background(Color(0xB3070A18)).block().padding(horizontal = 28.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Column(Modifier.fillMaxWidth().window().padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.fillMaxWidth().unfold(release.build).window().padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(62.dp).relief(), contentAlignment = Alignment.Center) {
                     Px(R.drawable.ic_contacts, Modifier.size(48.dp))
@@ -438,7 +487,7 @@ private fun Page(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Column(
-        Modifier.fillMaxSize().wall().tap { }.windowInsetsPadding(WindowInsets.systemBars).imePadding()
+        Modifier.fillMaxSize().wall().block().windowInsetsPadding(WindowInsets.systemBars).imePadding()
             .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
@@ -490,8 +539,8 @@ private fun NotificationsScreen(resumes: Int, go: Go) {
                     size = 26, align = TextAlign.Center,
                 )
             }
-            items(items, key = { it.key }) { n ->
-                Column(Modifier.fillMaxWidth().window()) {
+            itemsIndexed(items, key = { _, n -> n.key }) { i, n ->
+                Column(Modifier.animateItem().enter(i).fillMaxWidth().window()) {
                     Row(
                         Modifier.fillMaxWidth().tap { Notifs.open(ctx, n) }.padding(start = 10.dp, top = 7.dp, bottom = 7.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -582,9 +631,9 @@ private fun MessagesScreen(resumes: Int, go: Go) {
         } else {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().window(), contentPadding = PaddingValues(vertical = 8.dp)) {
                 if (list?.isEmpty() == true) item { T("Aucun SMS sur ce téléphone.", Modifier.padding(16.dp), size = 24) }
-                items(list.orEmpty(), key = { it.thread }) { c ->
+                itemsIndexed(list.orEmpty(), key = { _, c -> c.thread }) { i, c ->
                     Row(
-                        Modifier.fillMaxWidth().background(if (c.unread) Color(0xFF2A3876) else Color.Transparent)
+                        Modifier.animateItem().enter(i).fillMaxWidth().background(if (c.unread) Color(0xFF2A3876) else Color.Transparent)
                             .tap { go(Screen.Thread(c.thread, c.address, c.name)) }.padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -646,7 +695,7 @@ private fun ThreadScreen(thread: Screen.Thread, go: Go) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(list, key = { it.id }) { m ->
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+                Column(Modifier.animateItem().fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
                     val bubble = Modifier.widthIn(max = 270.dp)
                     T(
                         m.body,
@@ -716,16 +765,16 @@ private fun InventoryScreen(start: Kind?, go: Go) {
             Modifier.weight(1f).fillMaxWidth().window(),
             contentPadding = PaddingValues(8.dp),
         ) {
-            gridItems(apps, key = { it.id }) { app ->
+            gridItemsIndexed(apps, key = { _, a -> a.id }) { i, app ->
                 val on = app.id == selected
                 Column(
-                    Modifier.fillMaxWidth().background(if (on) Pal.Pick else Color.Transparent)
+                    Modifier.animateItem().enter(i / 4).fillMaxWidth().background(if (on) Pal.Pick else Color.Transparent)
                         .tap(onLong = { Apps.info(ctx, app.pkg) }) { if (on) Apps.launch(ctx, app) else selected = app.id }
                         .padding(vertical = 9.dp, horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    AppIcon(app, 42.dp)
+                    Box(Modifier.bob(on)) { AppIcon(app, 42.dp) }
                     T(app.label, size = 19, color = if (on) Pal.GoldHi else Pal.Text, lines = 1)
                 }
             }
@@ -955,7 +1004,7 @@ private fun WeatherOptions(go: Go) {
 @Composable
 private fun Quest(sprite: Int, title: String, text: String, done: Boolean, state: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().window().tap(onClick = onClick).padding(12.dp),
+        Modifier.enter(0).fillMaxWidth().window().tap(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

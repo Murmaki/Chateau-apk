@@ -483,6 +483,10 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
 }
 
 class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
+    private class Spark(val x: Float, val y: Float, val dx: Float, val dy: Float, val born: Long, val gold: Boolean)
+
+    private val sparks = ArrayList<Spark>()
+    private var moving = true
     private val dp = resources.displayMetrics.density
     private val fill = Paint().apply { isAntiAlias = false }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -525,6 +529,8 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
     fun start(digits: Boolean, sound: Boolean, buzz: Boolean) {
         this.sound = sound
         this.buzz = buzz
+        moving = Motion.allowed(ime)
+        sparks.clear()
         shift = false
         locked = false
         cancel()
@@ -623,6 +629,7 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
         if (k != null) {
             if (buzz) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             if (sound) ime.click()
+            if (moving) burst(k)
             if (k.act == Act.Delete) {
                 ime.delete()
                 repeated = true
@@ -630,6 +637,48 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
             if (k.act == Act.Delete || k.alts.isNotEmpty()) main.postDelayed(hold, 330)
         }
         invalidate()
+    }
+
+    /** Quelques pixels jaillissent de la touche. */
+    private fun burst(k: Key) {
+        val now = SystemClock.uptimeMillis()
+        if (sparks.size > 40) sparks.clear()
+        for (i in 0 until 6) {
+            val side = if (i % 2 == 0) -1 else 1
+            sparks += Spark(
+                k.box.centerX() + side * k.box.width() * 0.32f, k.box.top + 6 * dp,
+                side * (14 + i * 9) * dp, -(46 + (i * 29 + now % 17) % 34) * dp, now, k.act == Act.Enter || i % 3 == 0,
+            )
+        }
+    }
+
+    private fun drawSparks(c: Canvas) {
+        if (sparks.isEmpty()) return
+        val now = SystemClock.uptimeMillis()
+        sparks.removeAll { now - it.born > 340 }
+        sparks.forEach {
+            val s = (now - it.born) / 1000f
+            val size = if (s < 0.2f) 4 * dp else 2 * dp
+            val x = it.x + it.dx * s
+            val y = it.y + it.dy * s + 260 * dp * s * s
+            box(c, x, y, x + size, y + size, if (it.gold) GOLD else FRAME)
+        }
+        if (sparks.isNotEmpty()) postInvalidateOnAnimation() else postInvalidate()
+    }
+
+    /** La lettre en grand au-dessus du doigt. */
+    private fun drawPreview(c: Canvas) {
+        val k = pressed ?: return
+        if (k.act != Act.Type || page == Act.Emoji) return
+        val p = 2 * dp
+        val half = 24 * dp
+        val x = k.box.centerX().coerceIn(half + 2 * p, width - half - 2 * p)
+        val bottom = (k.box.top + 2 * p).coerceAtLeast(50 * dp)
+        val top = bottom - 46 * dp
+        box(c, x - half - p, top, x + half + p, bottom, FRAME)
+        box(c, x - half, top - p, x + half, bottom + p, FRAME)
+        box(c, x - half, top, x + half, bottom, WIN)
+        label(c, cased(k.text), x, (top + bottom) / 2, 38f, GOLD_HI)
     }
 
     private fun onHold() {
@@ -730,7 +779,8 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
         box(c, 0f, 0f, width.toFloat(), 2 * dp, SLOT_HI)
         rows.flatten().forEach { if (it.act == Act.Word) drawWord(c, it) else drawKey(c, it) }
         if (words.all { it == null }) label(c, "Château", width / 2f, topHeight / 2, 20f, GOLD_HI)
-        if (popup.isNotEmpty()) drawPopup(c)
+        if (popup.isNotEmpty()) drawPopup(c) else drawPreview(c)
+        drawSparks(c)
     }
 
     private fun box(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int) {

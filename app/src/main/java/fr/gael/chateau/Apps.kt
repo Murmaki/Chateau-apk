@@ -1,5 +1,6 @@
 package fr.gael.chateau
 
+import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -8,6 +9,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Bundle
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -138,6 +140,7 @@ object Apps {
             ctx,
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(app.component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+            if (Motion.allowed(ctx)) ActivityOptions.makeCustomAnimation(ctx, R.anim.app_in, R.anim.app_out).toBundle() else null,
         )
     }
 
@@ -149,9 +152,9 @@ object Apps {
 fun flat(s: String): String =
     Normalizer.normalize(s.lowercase(Locale.FRENCH), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
-fun startSafely(ctx: Context, intent: Intent) {
+fun startSafely(ctx: Context, intent: Intent, options: Bundle? = null) {
     try {
-        ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options)
     } catch (e: ActivityNotFoundException) {
         Toast.makeText(ctx, "Aucune appli pour ouvrir ça", Toast.LENGTH_SHORT).show()
     } catch (e: SecurityException) {

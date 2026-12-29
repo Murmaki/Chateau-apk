@@ -1,1 +1,1 @@
-La vraie météo de ta ville sur le château : soleil, pluie, orage, neige, brouillard. Une case Claude autour de la lune. Clavier : correction automatique et mot suivant deviné.
+Des animations partout : changement d'écran en blocs de pierre, boutons qui s'enfoncent, listes qui glissent, cases qui sautillent, garde sur les remparts, étincelles sur le clavier.
