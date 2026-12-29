@@ -71,9 +71,11 @@ object Notifs {
     private fun sendPending(ctx: Context, pi: PendingIntent): Boolean = runCatching {
         if (Build.VERSION.SDK_INT >= 34) {
             val options = ActivityOptions.makeBasic()
-                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-            pi.send(ctx, 0, null, null, null, null, options.toBundle())
+                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle()
+            Portal.open(ctx)?.let { options.putAll(it) }
+            pi.send(ctx, 0, null, null, null, null, options)
         } else {
+            Portal.open(ctx)
             pi.send()
         }
     }.isSuccess

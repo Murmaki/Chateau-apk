@@ -92,9 +92,12 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
     val ctx = LocalContext.current
     val motion = remember(resumes, screen) { Motion.allowed(ctx) }
     val opened = remember(screen) { SystemClock.uptimeMillis() }
+    val trail = remember { arrayOf<Screen>(Screen.Home) }
+    val back = remember(screen) { (depth(screen) < depth(trail[0])).also { trail[0] = screen } }
     CompositionLocalProvider(
         LocalMotion provides motion,
         LocalOpened provides opened,
+        LocalBack provides back,
         LocalDensity provides Density(density.density, density.fontScale.coerceIn(0.85f, 1.15f)),
     ) {
         BackHandler {
@@ -113,8 +116,9 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
                 is Screen.Inventory -> InventoryScreen(screen.kind, go)
                 Screen.Setup -> SetupScreen(resumes, go)
             }
-            Dissolve(screen)
+            Dissolve(screen, back)
             if (screen == Screen.Home || screen == Screen.Setup) UpdateDialog()
+            PortalOverlay()
             Gate(gate, onGateOpen)
         }
     }

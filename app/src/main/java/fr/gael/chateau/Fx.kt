@@ -35,6 +35,9 @@ val LocalMotion = compositionLocalOf { true }
 /** Heure d'ouverture de l'écran affiché : seules ses premières lignes arrivent en glissant. */
 val LocalOpened = compositionLocalOf { 0L }
 
+/** Vrai quand l'écran affiché vient d'un retour en arrière : tout arrive de l'autre côté. */
+val LocalBack = compositionLocalOf { false }
+
 /** Protège ce qui est derrière. Rien n'est consommé : ça annulerait les appuis sur les boutons du dessus. */
 fun Modifier.block(): Modifier = pointerInput(Unit) { }
 
@@ -60,10 +63,11 @@ fun Modifier.enter(index: Int): Modifier = composed {
             a.animateTo(1f, tween(200))
         }
     }
+    val side = if (LocalBack.current) -1 else 1
     graphicsLayer {
         val step = floor(a.value * 6) / 6
         alpha = if (a.value > 0f) (0.3f + step).coerceAtMost(1f) else 0f
-        translationX = (1 - step) * 48.dp.toPx()
+        translationX = side * (1 - step) * 48.dp.toPx()
     }
 }
 
@@ -90,9 +94,16 @@ fun Modifier.bob(on: Boolean): Modifier = composed {
 
 private val BOB = intArrayOf(0, 1, 2, 2, 1, 0)
 
+/** Profondeur d'un écran : revenir vers un écran moins profond, c'est un retour. */
+fun depth(s: Screen) = when (s) {
+    Screen.Home -> 0
+    is Screen.Thread -> 2
+    else -> 1
+}
+
 /** Passage d'un écran à l'autre : des blocs de pierre qui s'effacent. */
 @Composable
-fun Dissolve(screen: Screen) {
+fun Dissolve(screen: Screen, back: Boolean) {
     if (!LocalMotion.current) return
     val a = remember(screen) { Animatable(0f) }
     LaunchedEffect(screen) { a.animateTo(1f, tween(300, easing = LinearEasing)) }
@@ -102,7 +113,9 @@ fun Dissolve(screen: Screen) {
         val rows = ceil(size.height / cell).toInt()
         val p = a.value * 1.3f
         for (y in 0 until rows) for (x in 0 until 9) {
-            val order = (y.toFloat() / rows) * 0.6f + ((x * 37 + y * 61) % 17) / 17f * 0.4f
+            // En avant, de haut en bas ; en arrière, de bas en haut.
+            val along = if (back) rows - 1 - y else y
+            val order = (along.toFloat() / rows) * 0.6f + ((x * 37 + y * 61) % 17) / 17f * 0.4f
             // Chaque bloc rétrécit en trois crans, puis disparaît.
             val left = ceil(((order + 0.3f - p) / 0.3f).coerceIn(0f, 1f) * 3) / 3
             if (left <= 0f) continue

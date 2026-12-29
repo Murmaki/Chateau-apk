@@ -1,6 +1,5 @@
 package fr.gael.chateau
 
-import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -140,7 +139,7 @@ object Apps {
             ctx,
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(app.component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
-            if (Motion.allowed(ctx)) ActivityOptions.makeCustomAnimation(ctx, R.anim.app_in, R.anim.app_out).toBundle() else null,
+            Portal.open(ctx),
         )
     }
 

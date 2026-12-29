@@ -1,1 +1,1 @@
-Des animations partout : changement d'écran en blocs de pierre, boutons qui s'enfoncent, listes qui glissent, cases qui sautillent, garde sur les remparts, étincelles sur le clavier.
+Des animations partout : écrans, retours en arrière, ouverture des applis depuis leur icône, boutons, listes, cases qui sautillent, garde sur les remparts, étincelles sur le clavier.

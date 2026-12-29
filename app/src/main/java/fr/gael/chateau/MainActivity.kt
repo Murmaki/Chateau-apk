@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -115,6 +116,12 @@ class MainActivity : ComponentActivity() {
         front = false
         leftAt = SystemClock.uptimeMillis()
         super.onPause()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        Portal.x = event.x
+        Portal.y = event.y
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onStart() {
