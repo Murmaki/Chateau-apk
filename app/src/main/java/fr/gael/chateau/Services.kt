@@ -201,12 +201,9 @@ class LockService : AccessibilityService() {
         }
     }
 
-    /** Premier glissement : le volet du château. Un deuxième, volet ouvert : celui du téléphone. */
+    /** Depuis le haut, c'est toujours le volet du château. Celui du téléphone ne s'ouvre que par son bouton. */
     private fun pull() {
-        if (ShadeActivity.shown) {
-            letSystem(GLOBAL_ACTION_QUICK_SETTINGS)
-            return
-        }
+        if (ShadeActivity.shown) return
         pulledAt = SystemClock.uptimeMillis()
         letUntil = 0L
         ShadeActivity.open(this)
@@ -237,7 +234,8 @@ class LockService : AccessibilityService() {
         if (now < letUntil || !shadeWanted(this) || locked() || Build.VERSION.SDK_INT < 31) return
         if (resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT) return
         performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-        if (now - pulledAt > 1_500) {
+        // Le volet du château est déjà là, ou en train d'arriver : fermer l'autre suffit.
+        if (!ShadeActivity.shown && now - pulledAt > 1_500) {
             Report.swapped++
             pull()
         }
