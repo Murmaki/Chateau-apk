@@ -117,7 +117,7 @@ object SmsStore {
 
     private val people = ConcurrentHashMap<String, Contact>()
     private var observing = false
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
 
     fun changed() {
         main.post { version++ }
