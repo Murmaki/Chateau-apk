@@ -80,8 +80,7 @@ import kotlinx.coroutines.withContext
 
 private fun toast(ctx: Context, text: String) = Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
 
-private fun dial(ctx: Context, address: String) =
-    startSafely(ctx, Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", address, null)))
+private fun dial(ctx: Context, address: String) = PhoneStore.place(ctx, address)
 
 // ---------------------------------------------------------------- Portraits
 
@@ -115,9 +114,9 @@ fun Portrait(name: String, addresses: List<String>, sender: Sender, box: Dp) {
 
 // ---------------------------------------------------------------- Menus
 
-private class Choice(val label: String, val danger: Boolean = false, val run: () -> Unit)
+class Choice(val label: String, val danger: Boolean = false, val run: () -> Unit)
 
-private class Question(val title: String, val text: String, val yes: String, val run: () -> Unit)
+class Question(val title: String, val text: String, val yes: String, val run: () -> Unit)
 
 @Composable
 private fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
@@ -133,9 +132,10 @@ private fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Menu(title: String, choices: List<Choice>, onClose: () -> Unit) {
+fun Menu(title: String, choices: List<Choice>, note: String = "", onClose: () -> Unit) {
     Sheet(onClose) {
-        T(title, size = 27, color = Pal.GoldHi, lines = 2)
+        T(title, size = 27, color = Pal.GoldHi, lines = 3)
+        if (note.isNotEmpty()) T(note, size = 20, color = Pal.Dim)
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
             choices.forEach { c ->
                 T(
@@ -152,7 +152,7 @@ private fun Menu(title: String, choices: List<Choice>, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Ask(q: Question, onClose: () -> Unit) {
+fun Ask(q: Question, onClose: () -> Unit) {
     Sheet(onClose) {
         T(q.title, size = 28, color = Pal.GoldHi)
         T(q.text, size = 23)

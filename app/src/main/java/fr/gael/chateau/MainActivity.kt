@@ -31,6 +31,7 @@ sealed interface Screen {
     data object Notifications : Screen
     data object Messages : Screen
     data class Thread(val id: Long, val address: String, val name: String) : Screen
+    data object Phone : Screen
     data class Compose(val text: String) : Screen
     data class Inventory(val kind: Kind?) : Screen
     data object Setup : Screen
@@ -107,6 +108,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         SmsStore.observe(this)
+        PhoneStore.observe(this)
         resumes++
         front = true
         lifecycleScope.launch { Updates.check(applicationContext) }

@@ -117,6 +117,7 @@ fun ChateauApp(screen: Screen, resumes: Int, visible: Boolean, gate: GateState, 
                 Screen.Messages -> MessagesScreen(resumes, go)
                 is Screen.Thread -> ThreadScreen(screen, resumes, visible, go)
                 is Screen.Compose -> ComposeScreen(screen, go)
+                Screen.Phone -> PhoneScreen(resumes, visible, go)
                 is Screen.Inventory -> InventoryScreen(screen.kind, go)
                 Screen.Setup -> SetupScreen(resumes, go)
             }
@@ -199,6 +200,10 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
     val prefs = remember { ctx.getSharedPreferences("cases", Context.MODE_PRIVATE) }
     var edits by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Slot?>(null) }
+    // Appels manqués pas encore vus, ou -1 sans accès au journal.
+    val missed by produceState(-1, resumes, PhoneStore.version) {
+        value = withContext(Dispatchers.IO) { if (PhoneStore.canRead(ctx)) PhoneStore.missed(ctx) else -1 }
+    }
     val smsPkg = remember(resumes) { android.provider.Telephony.Sms.getDefaultSmsPackage(ctx) }
     val notifs = Notifs.items
     val allowed = remember(resumes) { Notifs.allowed(ctx) }
@@ -303,7 +308,7 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
                     val pkg = custom?.pkg ?: slot.pkg ?: if (slot.role == Role.Sms) smsPkg else slot.role?.let { Apps.roles[it] }
                     // Claude garde son propre logo, pixelisé, s'il est installé.
                     val shown = custom ?: slot.pkg?.let { Apps.byPackage(it) }
-                    val badge = if (pkg == null) 0 else notifs.count { it.pkg == pkg }
+                    val badge = if (custom == null && slot.role == Role.Appels && missed >= 0) missed else if (pkg == null) 0 else notifs.count { it.pkg == pkg }
                     Column(
                         Modifier.offset(u * (153f + (slot.x - 195f) * spread.value), u * (148f + (slot.y - 176f) * spread.value)).width(u * 84f)
                             .tap(onLong = { editing = slot }) {
@@ -313,6 +318,7 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
                                     slot.pkg != null -> if (app != null) Apps.launch(ctx, app) else startSafely(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai")))
                                     slot.role == null -> go(Screen.Inventory(Kind.Jeux))
                                     slot.role == Role.Sms -> go(Screen.Messages)
+                                    slot.role == Role.Appels -> go(Screen.Phone)
                                     app != null -> Apps.launch(ctx, app)
                                     else -> editing = slot
                                 }
@@ -703,6 +709,8 @@ private fun SetupScreen(resumes: Int, go: Go) {
     var clank by remember { mutableStateOf(LockSound.on(ctx)) }
     var fix by remember { mutableStateOf(KeyboardPrefs.fix(ctx)) }
     val (become, becomeDialog) = rememberBecomeSms()
+    val phoneAccess = rememberPhoneAccess()
+    val phone = remember(resumes, PhoneStore.version) { PhoneStore.canRead(ctx) && SmsStore.has(ctx, Manifest.permission.CALL_PHONE) }
     val smsApp = remember(resumes, SmsStore.version) { SmsStore.isDefault(ctx) }
     val google = remember(resumes) { KeyboardPrefs.systemSpeller(ctx) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -753,6 +761,9 @@ private fun SetupScreen(resumes: Int, go: Go) {
                 }
             }
             item { BannerOptions(resumes) }
+            item {
+                Quest(R.drawable.ic_appels, "Téléphone", "Voir ton journal et appeler depuis Château", phone, onClick = phoneAccess)
+            }
             item {
                 Quest(R.drawable.ic_mail, "Appli SMS", "Recevoir et gérer tes SMS dans Château", smsApp, onClick = become)
             }
