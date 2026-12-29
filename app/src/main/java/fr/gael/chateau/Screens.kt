@@ -684,6 +684,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
     var sound by remember { mutableStateOf(KeyboardPrefs.sound(ctx)) }
     var buzz by remember { mutableStateOf(KeyboardPrefs.buzz(ctx)) }
     var trial by remember { mutableStateOf("") }
+    var clank by remember { mutableStateOf(LockSound.on(ctx)) }
     var fix by remember { mutableStateOf(KeyboardPrefs.fix(ctx)) }
     val (become, becomeDialog) = rememberBecomeSms()
     val smsApp = remember(resumes, SmsStore.version) { SmsStore.isDefault(ctx) }
@@ -771,9 +772,8 @@ private fun SetupScreen(resumes: Int, go: Go) {
                             buzz = !buzz
                             KeyboardPrefs.setBuzz(ctx, buzz)
                         }
-                        Btn(if (sound) "Son : oui" else "Son : non", Modifier.weight(1f), size = 21, height = 44.dp) {
-                            sound = !sound
-                            KeyboardPrefs.setSound(ctx, sound)
+                        Btn("Bruit : ${sound?.label ?: "non"}", Modifier.weight(1f), size = 21, height = 44.dp) {
+                            sound = KeyboardPrefs.nextSound(ctx)
                         }
                     }
                 }
@@ -793,6 +793,15 @@ private fun SetupScreen(resumes: Int, go: Go) {
                             Toast.makeText(ctx, if (ok) "C'est fait" else "Le téléphone a refusé l'image", Toast.LENGTH_SHORT).show()
                         }
                     }
+                }
+            }
+            item {
+                Quest(
+                    R.drawable.ic_donjon, "Bruit de la herse", "Quand l'écran s'éteint", clank, if (clank) "Oui" else "Non",
+                ) {
+                    clank = !clank
+                    LockSound.set(ctx, clank)
+                    if (clank) LockSound.play(ctx)
                 }
             }
             item {

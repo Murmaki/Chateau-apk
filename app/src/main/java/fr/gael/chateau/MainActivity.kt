@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
             addAction(Intent.ACTION_USER_PRESENT)
         }
         ContextCompat.registerReceiver(this, screenEvents, events, ContextCompat.RECEIVER_NOT_EXPORTED)
+        LockSound.watch(this)
         loadApps()
 
         val prefs = getSharedPreferences("chateau", Context.MODE_PRIVATE)

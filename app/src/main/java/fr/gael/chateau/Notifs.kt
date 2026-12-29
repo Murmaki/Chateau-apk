@@ -85,6 +85,7 @@ class NotifService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         Notifs.service = this
+        LockSound.watch(this)
         refresh()
     }
 

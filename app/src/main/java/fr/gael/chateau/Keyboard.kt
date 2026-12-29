@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
 import android.os.Handler
@@ -34,11 +35,25 @@ import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.math.min
 
+enum class KeySound(val label: String, val raw: Int) {
+    Stone("pierre", R.raw.touche_pierre), Wood("bois", R.raw.touche_bois), Retro("rétro", R.raw.touche_retro)
+}
+
 object KeyboardPrefs {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("clavier", Context.MODE_PRIVATE)
 
-    fun sound(ctx: Context) = prefs(ctx).getBoolean("son", false)
-    fun setSound(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("son", on).apply()
+    /** Bruit des touches, ou null si coupé. */
+    fun sound(ctx: Context): KeySound? {
+        val i = prefs(ctx).getInt("bruit", 0)
+        return KeySound.values().getOrNull(i)
+    }
+
+    /** Passe au bruit suivant, puis à « aucun ». */
+    fun nextSound(ctx: Context): KeySound? {
+        val i = (prefs(ctx).getInt("bruit", 0) + 1) % (KeySound.values().size + 1)
+        prefs(ctx).edit().putInt("bruit", i).apply()
+        return KeySound.values().getOrNull(i)
+    }
     fun buzz(ctx: Context) = prefs(ctx).getBoolean("vibration", true)
     fun setBuzz(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("vibration", on).apply()
 
@@ -170,7 +185,9 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
 
     private var board: KeyboardView? = null
     private var sounds: SoundPool? = null
-    private var tick = 0
+    private var ticks: Map<KeySound, Int> = emptyMap()
+    private var enterTick = 0
+    private var keySound: KeySound? = null
     private var lastSpace = 0L
 
     override fun onCreate() {
@@ -188,11 +205,14 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
                 suggest()
             }
         }
-        sounds = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
+        sounds = SoundPool.Builder().setMaxStreams(5).setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
-        ).build().also { tick = it.load(this, R.raw.tick, 1) }
+        ).build().also { pool ->
+            ticks = KeySound.values().associateWith { pool.load(this, it.raw, 1) }
+            enterTick = pool.load(this, R.raw.touche_entree, 1)
+        }
     }
 
     override fun onDestroy() {
@@ -217,7 +237,8 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
         lastSpace = 0L
         val kind = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
         val digits = kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE || kind == InputType.TYPE_CLASS_DATETIME
-        board?.start(digits, KeyboardPrefs.sound(this), KeyboardPrefs.buzz(this))
+        keySound = KeyboardPrefs.sound(this)
+        board?.start(digits, keySound != null, KeyboardPrefs.buzz(this))
         startHelp(info)
         autoCaps()
     }
@@ -405,8 +426,17 @@ class CastleKeyboard : InputMethodService(), SpellCheckerSession.SpellCheckerSes
         board?.autoShift(caps)
     }
 
-    fun click() {
-        sounds?.play(tick, 0.5f, 0.5f, 1, 0, 1f)
+    /** Chaque touche varie un peu, pour ne pas sonner comme une machine. */
+    fun click(act: Act) {
+        val tick = ticks[keySound ?: return] ?: return
+        val ringer = getSystemService(AudioManager::class.java)?.ringerMode
+        if (ringer != null && ringer != AudioManager.RINGER_MODE_NORMAL) return
+        when (act) {
+            Act.Enter -> sounds?.play(enterTick, 0.6f, 0.6f, 1, 0, 1f)
+            Act.Space -> sounds?.play(tick, 0.6f, 0.6f, 1, 0, 0.78f)
+            Act.Delete -> sounds?.play(tick, 0.5f, 0.5f, 1, 0, 1.22f)
+            else -> sounds?.play(tick, 0.55f, 0.55f, 1, 0, 0.93f + Math.random().toFloat() * 0.15f)
+        }
     }
 
     fun type(text: String) {
@@ -628,7 +658,7 @@ class KeyboardView(private val ime: CastleKeyboard) : View(ime) {
         popup = emptyList()
         if (k != null) {
             if (buzz) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            if (sound) ime.click()
+            if (sound) ime.click(k.act)
             if (moving) burst(k)
             if (k.act == Act.Delete) {
                 ime.delete()
