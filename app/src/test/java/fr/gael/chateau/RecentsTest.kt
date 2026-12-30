@@ -45,10 +45,6 @@ class RecentsTest {
             Apps.all = names.map { (n, s) -> AppEntry(ComponentName("exemple.$n", "A"), n, Kind.Utile, s, null) }
             names.forEachIndexed { i, (n, _) -> resumed("exemple.$n", "A", 5L * (i + 1)) }
         }
-
-        override fun after() {
-            Apps.all = emptyList()
-        }
     }).around(compose)
 
     @Test
@@ -62,12 +58,6 @@ class RecentsTest {
         picture(compose.activity, "recentesmenu")
         compose.onNode(hasText("Éteindre l'appli")).assertIsDisplayed()
     }
-
-    @Test
-    fun rangees() {
-        val left = Recents.sort(mapOf("a" to 10L, "b" to 20L, "c" to 30L), mapOf("b" to 25L, "c" to 25L))
-        assertEquals(listOf("c", "a"), left.map { it.pkg })
-    }
 }
 
 /** Le geste des applis récentes ouvre la page du château, et seulement quand il faut. */
@@ -75,6 +65,12 @@ class RecentsTest {
 @Config(sdk = [34], qualifiers = "w411dp-h911dp-port-420dpi")
 class RecentsGestureTest {
     private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
+
+    @Test
+    fun rangees() {
+        val left = Recents.sort(mapOf("a" to 10L, "b" to 20L, "c" to 30L), mapOf("b" to 25L, "c" to 25L))
+        assertEquals(listOf("c", "a"), left.map { it.pkg })
+    }
 
     private fun open(service: LockService) {
         @Suppress("DEPRECATION")
