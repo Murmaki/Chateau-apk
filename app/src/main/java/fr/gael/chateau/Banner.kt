@@ -26,11 +26,10 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.LinearInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlin.math.abs
-import kotlin.math.ceil
 
 /** La bannière 16 bits, posée par-dessus les autres applis quand un message arrive. */
 object Banner {
@@ -148,7 +147,7 @@ private class BannerView(ctx: Context, val notif: Notif) : View(ctx) {
     private var pull = 0f
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = if (Motion.allowed(ctx)) 200 else 0
-        interpolator = LinearInterpolator()
+        interpolator = DecelerateInterpolator()
         addUpdateListener {
             open = it.animatedValue as Float
             invalidate()
@@ -246,7 +245,7 @@ private class BannerView(ctx: Context, val notif: Notif) : View(ctx) {
         val w = width - 2 * p
         val h = height - 2 * p
         // Elle se déplie par crans depuis son milieu, comme un dialogue de RPG.
-        val k = (ceil(open * 7) / 7).coerceIn(0f, 1f)
+        val k = open.coerceIn(0f, 1f)
         if (k <= 0f) return
         c.save()
         c.translate(p, p + pull)

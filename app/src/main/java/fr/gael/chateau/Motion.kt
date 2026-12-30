@@ -20,10 +20,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.ceil
-import kotlin.math.floor
 import kotlinx.coroutines.delay
 
 object Motion {
@@ -41,7 +41,7 @@ object Motion {
 
 enum class GateState { Open, Closed, Rising }
 
-/** Le paysage derrière l'accueil. 12 images par seconde : c'est du pixel art, et ça ménage la batterie. */
+/** Le paysage derrière l'accueil, 30 images par seconde tant qu'il est à l'écran. */
 @Composable
 fun LivingScene(lit: Int, moving: Boolean) {
     val ctx = LocalContext.current
@@ -51,10 +51,11 @@ fun LivingScene(lit: Int, moving: Boolean) {
     LaunchedEffect(moving) {
         while (moving) {
             t = SystemClock.uptimeMillis()
-            delay(83)
+            delay(33)
         }
     }
-    Canvas(Modifier.fillMaxSize()) {
+    // Dans sa propre couche : l'animer ne redessine pas les cases et les textes par-dessus.
+    Canvas(Modifier.fillMaxSize().graphicsLayer { }) {
         drawIntoCanvas { scene.draw(it.nativeCanvas, size.width.toInt(), size.height.toInt(), t, lit, withMoon = false, weather) }
     }
 }
@@ -85,8 +86,7 @@ fun Herse(up: () -> Float) {
         val u = size.width / 130f
         val rows = ceil(size.height / u)
         drawRect(Color(0xFF070A18), alpha = 0.6f * (1f - lift))
-        // La herse monte par crans, comme un vieux mécanisme.
-        val shift = floor((rows + 10) * lift / 3) * 3
+        val shift = (rows + 10) * lift
         fun px(x: Float, y: Float, w: Float, h: Float, c: Long) =
             drawRect(Color(c), Offset(x * u, (y - shift) * u), Size(w * u, h * u))
         val bottom = rows + 2

@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.Role as SemRole
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -94,9 +93,18 @@ fun T(
     )
 }
 
+/** Chaque dessin n'est lu qu'une fois : les relire à chaque ligne faisait accrocher le défilement. */
+private val sprites = HashMap<Int, ImageBitmap>()
+private val walls = HashMap<Int, ShaderBrush>()
+
 @Composable
-fun Px(id: Int, modifier: Modifier = Modifier, label: String? = null) =
-    PxBitmap(ImageBitmap.imageResource(id), modifier, label)
+fun Px(id: Int, modifier: Modifier = Modifier, label: String? = null) {
+    val res = LocalContext.current.resources
+    val bitmap = remember(id) {
+        sprites.getOrPut(id) { BitmapFactory.decodeResource(res, id, BitmapFactory.Options().apply { inScaled = false }).asImageBitmap() }
+    }
+    PxBitmap(bitmap, modifier, label)
+}
 
 @Composable
 fun PxBitmap(bitmap: ImageBitmap, modifier: Modifier = Modifier, label: String? = null) {
@@ -213,11 +221,11 @@ fun Field(
 fun Modifier.wall(): Modifier = composed {
     val res = LocalContext.current.resources
     val cell = with(LocalDensity.current) { 3.dp.roundToPx() }.coerceAtLeast(1)
-    val brush = remember(cell) {
+    val brush = remember(cell) { walls.getOrPut(cell) {
         val options = BitmapFactory.Options().apply { inScaled = false }
         val tile = BitmapFactory.decodeResource(res, R.drawable.wall, options)
         val big = Bitmap.createScaledBitmap(tile, 16 * cell, 16 * cell, false)
         ShaderBrush(ImageShader(big.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
-    }
+    } }
     drawBehind { drawRect(brush) }
 }

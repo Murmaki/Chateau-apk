@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -54,9 +55,10 @@ fun PortalOverlay() {
         // Si l'appli ne s'est pas ouverte, l'accueil réapparaît tout seul.
         shut.animateTo(0f, tween(320, easing = LinearEasing))
     }
-    val c = shut.value
-    if (c <= 0f) return
+    val open by remember { derivedStateOf { shut.value <= 0f } }
+    if (open) return
     Canvas(Modifier.fillMaxSize()) {
+        val c = shut.value
         val cell = size.width / 13
         val rows = ceil(size.height / cell).toInt()
         val far = maxOf(
@@ -68,7 +70,7 @@ fun PortalOverlay() {
         for (row in 0 until rows) for (col in 0 until 13) {
             val cx = (col + 0.5f) * cell
             val cy = (row + 0.5f) * cell
-            val k = ceil(((hypot(cx - Portal.x, cy - Portal.y) - radius) / edge).coerceIn(0f, 1f) * 3) / 3
+            val k = ((hypot(cx - Portal.x, cy - Portal.y) - radius) / edge).coerceIn(0f, 1f)
             if (k <= 0f) continue
             val s = cell * k
             drawRect(Pal.Night, Offset(cx - s / 2, cy - s / 2), Size(s + 1, s + 1))

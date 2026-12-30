@@ -22,9 +22,9 @@ jobs:
       - name: Compiler
         env:
           CHATEAU_IMAGES: "1"
-        run: gradle testDebugUnitTest assembleDebug -PbuildNumber=${{ github.run_number }} --stacktrace
+        run: gradle testDebugUnitTest assembleRelease -PbuildNumber=${{ github.run_number }} --stacktrace
       - name: Renommer l'APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Chateau.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Chateau.apk
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:

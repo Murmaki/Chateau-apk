@@ -88,7 +88,7 @@ class CastleWallpaper : WallpaperService() {
                     runCatching { holder.unlockCanvasAndPost(canvas) }
                 }
             }
-            if (shown) handler.postDelayed(frame, if (moving) 100L else 2_000L)
+            if (shown) handler.postDelayed(frame, if (moving) 50L else 2_000L)
         }
     }
 }

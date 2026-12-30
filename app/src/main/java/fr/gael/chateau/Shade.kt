@@ -27,7 +27,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -67,6 +68,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -80,7 +82,6 @@ import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -263,9 +264,11 @@ private fun ShadeScreen(close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val motion = LocalMotion.current
     val down = remember { Animatable(if (motion) 0f else 1f) }
+    val tall = remember { intArrayOf(1) }
+    val finger = remember { floatArrayOf(1f) }
     var leaving by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { down.animateTo(1f, tween(220, easing = LinearEasing)) }
+    LaunchedEffect(Unit) { down.animateTo(1f, tween(280, easing = LinearOutSlowInEasing)) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000)
@@ -277,7 +280,7 @@ private fun ShadeScreen(close: () -> Unit) {
         leaving = true
         ShadeSound.play(ctx, ShadeSound.Noise.Close)
         scope.launch {
-            if (motion) down.animateTo(0f, tween(150, easing = LinearEasing))
+            if (motion) down.animateTo(0f, tween(180, easing = FastOutLinearInEasing))
             close()
         }
     }
@@ -306,8 +309,8 @@ private fun ShadeScreen(close: () -> Unit) {
 
     Column(
         Modifier.fillMaxSize()
-            // Le volet descend par crans, comme un pont-levis.
-            .graphicsLayer { translationY = -(1f - floor(down.value * 10) / 10) * size.height }
+            .onSizeChanged { tall[0] = it.height }
+            .graphicsLayer { translationY = -(1f - down.value) * size.height }
             .wall().block().windowInsetsPadding(WindowInsets.systemBars).imePadding(),
     ) {
         LazyColumn(
@@ -365,7 +368,19 @@ private fun ShadeScreen(close: () -> Unit) {
         // La poignée : on la pousse vers le haut pour refermer.
         Box(
             Modifier.fillMaxWidth().height(34.dp).semantics { contentDescription = "Fermer le volet" }.tap { leave() }
-                .pointerInput(Unit) { detectVerticalDragGestures { change, dy -> change.consume(); if (dy < -4f) leave() } },
+                .pointerInput(Unit) {
+                    // Le volet suit le doigt ; lâché assez haut, il se referme, sinon il redescend.
+                    detectVerticalDragGestures(
+                        onDragStart = { finger[0] = down.value },
+                        onDragEnd = { if (finger[0] < 0.88f) leave() else scope.launch { down.animateTo(1f, tween(160)) } },
+                        onDragCancel = { scope.launch { down.animateTo(1f, tween(160)) } },
+                    ) { change, dy ->
+                        change.consume()
+                        finger[0] = (finger[0] + dy / tall[0]).coerceIn(0f, 1f)
+                        val to = finger[0]
+                        if (!leaving) scope.launch { down.snapTo(to) }
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.size(84.dp, 9.dp).background(Pal.Gold)) }
     }

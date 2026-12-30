@@ -149,8 +149,10 @@ class RecentsActivity : ComponentActivity() {
         setContent {
             val density = LocalDensity.current
             val motion = remember { Motion.allowed(this) }
+            val opened = remember { SystemClock.uptimeMillis() }
             CompositionLocalProvider(
                 LocalMotion provides motion,
+                LocalOpened provides opened,
                 LocalDensity provides Density(density.density, density.fontScale.coerceIn(0.85f, 1.15f)),
             ) { RecentsScreen(::home) }
         }

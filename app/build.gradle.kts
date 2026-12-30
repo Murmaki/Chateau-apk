@@ -31,6 +31,8 @@ android {
 
     buildTypes {
         release {
+            // Version livrée : sans les outils de test, donc bien plus fluide. Même clé, même appli, mêmes réglages.
+            isDebuggable = false
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
         }
@@ -52,6 +54,9 @@ android {
             }
         }
     }
+    lint {
+        checkReleaseBuilds = false
+    }
     buildFeatures {
         compose = true
     }
@@ -61,6 +66,8 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.13.1")
+    // Prépare l'affichage dès l'installation, au lieu d'attendre que le téléphone apprenne.
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.compose.ui:ui")

@@ -16,7 +16,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -64,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -72,8 +75,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
@@ -165,7 +168,7 @@ private const val CLAUDE = "com.anthropic.claude"
 
 private class Slot(val name: String, val sprite: Int, val x: Int, val y: Int, val role: Role?, val pkg: String? = null)
 
-private val HOP = intArrayOf(4, 8, 10, 8, 4, 0, 3, 5, 3, 0)
+private val HOPS = floatArrayOf(10f, 5f)
 
 /** Neuf cases à égale distance, en rond autour de la lune. */
 private val slots = listOf(
@@ -238,15 +241,15 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
     LivingScene(notifs.size, onScreen && moving)
 
     // Une case qui a du nouveau sautille de temps en temps.
-    var hop by remember { mutableIntStateOf(0) }
+    val hop = remember { Animatable(0f) }
     val hopping = onScreen && moving && notifs.isNotEmpty()
     LaunchedEffect(hopping) {
-        hop = 0
+        hop.snapTo(0f)
         while (hopping) {
             delay(2_600)
-            for (h in HOP) {
-                hop = h
-                delay(55)
+            for (high in HOPS) {
+                hop.animateTo(high, tween(150, easing = LinearOutSlowInEasing))
+                hop.animateTo(0f, tween(150, easing = FastOutLinearInEasing))
             }
         }
     }
@@ -322,7 +325,9 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
                     val shown = custom ?: slot.pkg?.let { Apps.byPackage(it) }
                     val badge = if (custom == null && slot.role == Role.Appels && missed >= 0) missed else if (pkg == null) 0 else notifs.count { it.pkg == pkg }
                     Column(
-                        Modifier.offset(u * (153f + (slot.x - 195f) * spread.value), u * (148f + (slot.y - 176f) * spread.value)).width(u * 84f)
+                        Modifier.offset {
+                            IntOffset((u * (153f + (slot.x - 195f) * spread.value)).roundToPx(), (u * (148f + (slot.y - 176f) * spread.value)).roundToPx())
+                        }.width(u * 84f)
                             .tap(onLong = { editing = slot }) {
                                 val app = custom ?: Apps.byPackage(pkg)
                                 when {
@@ -338,7 +343,7 @@ private fun HomeScreen(resumes: Int, onScreen: Boolean, gate: GateState, go: Go)
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            Modifier.padding(3.dp).graphicsLayer { if (badge > 0) translationY = -hop.dp.toPx() }.size(52.dp).relief(),
+                            Modifier.padding(3.dp).graphicsLayer { if (badge > 0) translationY = -hop.value.dp.toPx() }.size(52.dp).relief(),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (shown != null) AppIcon(shown, 36.dp) else Px(slot.sprite, Modifier.size(36.dp))
