@@ -55,4 +55,15 @@ class StripTest {
         service.onAccessibilityEvent(event("com.android.systemui", "Volet des notifications."))
         assertEquals(null, shadowOf(service).nextStartedActivity)
     }
+
+    @Test
+    fun revient() {
+        val service = Robolectric.setupService(LockService::class.java)
+        LockService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+        val field = LockService::class.java.getDeclaredField("strip").apply { isAccessible = true }
+        (service.getSystemService(WindowManager::class.java)).removeViewImmediate(field.get(service) as View)
+        field.set(service, null)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(12))
+        assertNotNull("la bande n'est pas revenue", field.get(service))
+    }
 }

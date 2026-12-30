@@ -17,6 +17,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.wallpaper.WallpaperService
@@ -130,8 +131,25 @@ class LockService : AccessibilityService() {
         override fun onReceive(c: Context, i: Intent) {
             // Jamais sur l'écran verrouillé : les messages y seraient lisibles par tout le monde.
             place(i.action == Intent.ACTION_USER_PRESENT || (i.action == Intent.ACTION_SCREEN_ON && !locked()))
+            main.removeCallbacks(heal)
+            if (i.action != Intent.ACTION_SCREEN_OFF) main.postDelayed(heal, 600)
         }
     }
+
+    /** L'annonce du déverrouillage se perd parfois : tant que l'écran est allumé, on vérifie que la bande est bien là. */
+    private val heal = object : Runnable {
+        override fun run() {
+            if (getSystemService(PowerManager::class.java)?.isInteractive != true) return
+            if (missing() && !locked()) {
+                Report.healed++
+                place(true)
+            }
+            main.postDelayed(this, if (missing()) 1_000 else 5_000)
+        }
+    }
+
+    private fun missing() = strip?.isAttachedToWindow != true && shadeWanted(this) &&
+        resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     override fun onServiceConnected() {
         instance = this
@@ -143,6 +161,7 @@ class LockService : AccessibilityService() {
         Recents.system?.let { page -> runCatching { serviceInfo = serviceInfo.apply { packageNames = arrayOf(SYSTEM, page.packageName) } } }
         runCatching { ContextCompat.registerReceiver(this, events, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
         place(!locked())
+        main.postDelayed(heal, 1_000)
     }
 
     private fun locked() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false
@@ -242,6 +261,11 @@ class LockService : AccessibilityService() {
         if (Recents.isSystemPage(event.className)) return recents()
         if (event.packageName != SYSTEM) return
         val title = (event.text.map { it?.toString().orEmpty() } + event.contentDescription?.toString().orEmpty()).joinToString(" ").lowercase()
+        // Titre d'un panneau du système (jamais le texte d'une notification), pour reconnaître celui de ce téléphone.
+        if (Build.VERSION.SDK_INT >= 28 && event.contentChangeTypes and
+            (AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED or AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE) != 0
+        ) Report.panel = title.trim().take(30)
+        Report.windows++
         if (titles.none { it in title }) return
         Report.system++
         val now = SystemClock.uptimeMillis()
@@ -309,7 +333,7 @@ class LockService : AccessibilityService() {
                 else -> "bande ${s.width} x ${s.height}"
             }
             return "Diagnostic : récentes vues ${Report.recents}, remplacées ${Report.recentsSwapped}. $band, Android ${Build.VERSION.RELEASE}. Appuis ${Report.touched}, repris ${Report.stolen}, " +
-                "ouverts ${Report.opened}, bloqués ${Report.refused}. Volet du téléphone vu ${Report.system}, remplacé ${Report.swapped}."
+                "ouverts ${Report.opened}, bloqués ${Report.refused}. Volet du téléphone vu ${Report.system}, remplacé ${Report.swapped}. Bande remise ${Report.healed}. Fenêtres ${Report.windows}, panneau « ${Report.panel} »."
         }
 
         val supported get() = Build.VERSION.SDK_INT >= 28
@@ -373,6 +397,9 @@ private object Report {
     var refused = 0
     var system = 0
     var swapped = 0
+    var healed = 0
+    var windows = 0
+    var panel = ""
     var recents = 0
     var recentsSwapped = 0
 }
