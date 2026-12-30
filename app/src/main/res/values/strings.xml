@@ -3,7 +3,7 @@
     <string name="wallpaper_name">Château de nuit</string>
     <string name="wallpaper_text">Une fenêtre s\'allume à chaque notification</string>
     <string name="lock_name">Château : volet et double appui</string>
-    <string name="lock_text">Sert uniquement à éteindre l\'écran avec un double appui sur l\'accueil, et à ouvrir le volet du château quand tu glisses depuis le haut. Android le prévient aussi quand le volet du téléphone s\'ouvre, pour le remplacer. Château ne lit pas ce qui s\'affiche dans tes applis.</string>
+    <string name="lock_text">Sert uniquement à éteindre l\'écran avec un double appui sur l\'accueil, et à ouvrir le volet du château quand tu glisses depuis le haut. Android le prévient aussi quand le volet ou les applis récentes du téléphone s\'ouvrent, pour les remplacer. Château ne lit pas ce qui s\'affiche dans tes applis.</string>
     <string name="keyboard_name">Clavier Château</string>
     <string name="keyboard_subtype">Français (AZERTY)</string>
 </resources>

@@ -139,6 +139,8 @@ class LockService : AccessibilityService() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         }
+        // En plus du système, on est prévenu quand s'ouvre l'écran des applis récentes, qui appartient au launcher du téléphone.
+        Recents.system?.let { page -> runCatching { serviceInfo = serviceInfo.apply { packageNames = arrayOf(SYSTEM, page.packageName) } } }
         runCatching { ContextCompat.registerReceiver(this, events, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
         place(!locked())
     }
@@ -226,7 +228,9 @@ class LockService : AccessibilityService() {
 
     /** Le volet du téléphone s'est ouvert malgré la bande : on le referme et on ouvre celui du château. */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.packageName != SYSTEM) return
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (Recents.isSystemPage(event.className)) return recents()
+        if (event.packageName != SYSTEM) return
         val title = (event.text.map { it?.toString().orEmpty() } + event.contentDescription?.toString().orEmpty()).joinToString(" ").lowercase()
         if (titles.none { it in title }) return
         Report.system++
@@ -239,6 +243,26 @@ class LockService : AccessibilityService() {
             Report.swapped++
             pull()
         }
+    }
+
+    private var letRecentsUntil = 0L
+
+    private val swapRecents = Runnable {
+        if (locked() || !Recents.stillOpen(this)) return@Runnable
+        Report.recentsSwapped++
+        RecentsActivity.open(this)
+    }
+
+    /**
+     * L'écran des applis récentes s'ouvre. Il apparaît aussi un instant quand on rentre à l'accueil ou qu'on change
+     * d'appli : on attend donc un peu, et on ne le remplace que s'il est toujours là.
+     */
+    private fun recents() {
+        Report.recents++
+        main.removeCallbacks(swapRecents)
+        if (SystemClock.uptimeMillis() < letRecentsUntil || !Recents.wanted(this) || !Recents.allowed(this)) return
+        if (resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT) return
+        main.postDelayed(swapRecents, 450)
     }
 
     private var pulledAt = 0L
@@ -274,7 +298,7 @@ class LockService : AccessibilityService() {
                 !s.isAttachedToWindow -> "bande refusée"
                 else -> "bande ${s.width} x ${s.height}"
             }
-            return "Diagnostic : $band, Android ${Build.VERSION.RELEASE}. Appuis ${Report.touched}, repris ${Report.stolen}, " +
+            return "Diagnostic : récentes vues ${Report.recents}, remplacées ${Report.recentsSwapped}. $band, Android ${Build.VERSION.RELEASE}. Appuis ${Report.touched}, repris ${Report.stolen}, " +
                 "ouverts ${Report.opened}, bloqués ${Report.refused}. Volet du téléphone vu ${Report.system}, remplacé ${Report.swapped}."
         }
 
@@ -309,11 +333,20 @@ class LockService : AccessibilityService() {
 
         /** Au retour sur l'accueil, on remet la bande si elle manque. */
         fun check() {
-            instance?.let { if (it.strip == null) it.place(!it.locked()) }
+            val s = instance ?: return
+            s.main.removeCallbacks(s.swapRecents)
+            if (s.strip == null) s.place(!s.locked())
         }
 
         /** Ouvre le volet d'origine du téléphone. */
         fun original(): Boolean = instance?.letSystem(GLOBAL_ACTION_QUICK_SETTINGS) == true
+
+        /** Ouvre l'écran des applis récentes d'origine, sans le remplacer. */
+        fun originalRecents(): Boolean {
+            val s = instance ?: return false
+            s.letRecentsUntil = SystemClock.uptimeMillis() + 20_000
+            return s.performGlobalAction(GLOBAL_ACTION_RECENTS)
+        }
 
         fun lock(): Boolean =
             Build.VERSION.SDK_INT >= 28 && instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
@@ -328,4 +361,6 @@ private object Report {
     var refused = 0
     var system = 0
     var swapped = 0
+    var recents = 0
+    var recentsSwapped = 0
 }

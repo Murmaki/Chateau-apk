@@ -718,6 +718,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
     val live = remember(resumes) { Wallpapers.isLive(ctx) }
     val lock = remember(resumes) { LockService.enabled(ctx) }
     var animated by remember { mutableStateOf(Motion.wanted(ctx)) }
+    var recents by remember { mutableStateOf(Recents.wanted(ctx)) }
     var shadeHelp by remember { mutableStateOf(false) }
     // Dans les Options, la zone de glissement se voit : pratique pour vérifier qu'elle est bien là.
     DisposableEffect(Unit) {
@@ -801,7 +802,23 @@ private fun SetupScreen(resumes: Int, go: Go) {
                     }
                 }
             }
-            if (lock && shade) item {
+            if (LockService.supported) item {
+                val usage = remember(resumes) { Recents.allowed(ctx) }
+                val ready = lock && LockService.awake
+                Quest(
+                    R.drawable.ic_donjon, "Applis récentes",
+                    if (!ready) "Active d'abord Château dans l'accessibilité" else if (!usage) "Autorise Château à voir tes dernières applis" else "Le geste habituel ouvre la page du château",
+                    ready && usage && recents, if (ready && usage) (if (recents) "Oui" else "Non") else null,
+                ) {
+                    if (!ready) shadeHelp = true
+                    else if (!usage) Recents.ask(ctx)
+                    else {
+                        recents = !recents
+                        Recents.setWanted(ctx, recents)
+                    }
+                }
+            }
+            if (lock) item {
                 val report by produceState(LockService.report(ctx)) {
                     while (true) {
                         delay(500)
