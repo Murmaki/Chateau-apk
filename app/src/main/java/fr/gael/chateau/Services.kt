@@ -157,13 +157,19 @@ class LockService : AccessibilityService() {
         val wm = getSystemService(WindowManager::class.java) ?: return
         strip?.let { runCatching { wm.removeViewImmediate(it) } }
         strip = null
-        if (!open || !shadeWanted(this) || resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT) return
+        if (!open || !shadeWanted(this) || resources.configuration.orientation != Configuration.ORIENTATION_PORTRAIT) {
+            // Plus de bande pour sentir les appuis : l'heure du dernier ne vaut plus rien.
+            if (open) LockSound.touched = 0L
+            return
+        }
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         val height = if (id > 0) resources.getDimensionPixelSize(id) else (28 * resources.displayMetrics.density).toInt()
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                // Android signale aussi qu'un appui a eu lieu ailleurs, sans dire où ni sur quoi.
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         )
         p.gravity = Gravity.TOP
@@ -172,7 +178,10 @@ class LockService : AccessibilityService() {
         val v = Strip(this)
         // Pas de détection du plein écran ici : une fenêtre posée au-dessus de la barre d'état la croit toujours absente.
         if (tinted) v.setBackgroundColor(0xB0FFAE52.toInt())
-        if (runCatching { wm.addView(v, p) }.isSuccess) strip = v
+        if (runCatching { wm.addView(v, p) }.isSuccess) {
+            strip = v
+            LockSound.touched = SystemClock.uptimeMillis()
+        }
     }
 
     private inner class Strip(ctx: Context) : View(ctx) {
@@ -181,6 +190,7 @@ class LockService : AccessibilityService() {
 
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
+            LockSound.touched = SystemClock.uptimeMillis()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     from = e.rawY
@@ -348,8 +358,10 @@ class LockService : AccessibilityService() {
             return s.performGlobalAction(GLOBAL_ACTION_RECENTS)
         }
 
-        fun lock(): Boolean =
-            Build.VERSION.SDK_INT >= 28 && instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
+        fun lock(): Boolean {
+            LockSound.asked = SystemClock.uptimeMillis()
+            return Build.VERSION.SDK_INT >= 28 && instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
+        }
     }
 }
 

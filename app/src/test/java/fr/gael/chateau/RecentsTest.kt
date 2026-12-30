@@ -26,7 +26,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowSystemClock
 
 /** Les applis récentes, avec des applis inventées. */
 @RunWith(RobolectricTestRunner::class)
@@ -43,9 +42,8 @@ class RecentsTest {
     @get:Rule
     val chain: RuleChain = RuleChain.outerRule(object : ExternalResource() {
         override fun before() {
-            ShadowSystemClock.advanceBy(Duration.ofHours(20))
             Apps.all = names.map { (n, s) -> AppEntry(ComponentName("exemple.$n", "A"), n, Kind.Utile, s, null) }
-            names.forEachIndexed { i, (n, _) -> resumed("exemple.$n", "A", 60_000L * (i + 1)) }
+            names.forEachIndexed { i, (n, _) -> resumed("exemple.$n", "A", 5L * (i + 1)) }
         }
 
         override fun after() {
@@ -70,6 +68,13 @@ class RecentsTest {
         val left = Recents.sort(mapOf("a" to 10L, "b" to 20L, "c" to 30L), mapOf("b" to 25L, "c" to 25L))
         assertEquals(listOf("c", "a"), left.map { it.pkg })
     }
+}
+
+/** Le geste des applis récentes ouvre la page du château, et seulement quand il faut. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h911dp-port-420dpi")
+class RecentsGestureTest {
+    private val ctx get() = ApplicationProvider.getApplicationContext<Context>()
 
     private fun open(service: LockService) {
         @Suppress("DEPRECATION")
@@ -100,7 +105,6 @@ class RecentsTest {
         main.idleFor(Duration.ofSeconds(1))
         assertEquals("retour à l'accueil : pas de page", null, shadowOf(service).nextStartedActivity)
 
-        ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
         open(service)
         main.idleFor(Duration.ofSeconds(1))
         assertEquals(RecentsActivity::class.java.name, shadowOf(service).nextStartedActivity?.component?.className)

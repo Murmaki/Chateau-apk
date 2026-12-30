@@ -897,7 +897,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
             }
             item {
                 Quest(
-                    R.drawable.ic_donjon, "Bruit de la herse", "Quand l'écran s'éteint", clank, if (clank) "Oui" else "Non",
+                    R.drawable.ic_donjon, "Bruit de la herse", "Quand tu éteins l'écran avec le bouton", clank, if (clank) "Oui" else "Non",
                 ) {
                     clank = !clank
                     LockSound.set(ctx, clank)
