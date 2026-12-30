@@ -46,4 +46,13 @@ class ShadeTest {
         assertEquals(255, Phone.toLevel(1f))
         for (i in 0..10) assertTrue(kotlin.math.abs(Phone.toSlider(Phone.toLevel(i / 10f)) - i / 10f) < 0.03f)
     }
+
+    @Test
+    fun crans() {
+        assertEquals(0, ShadeSound.notch(0f))
+        assertEquals(1, ShadeSound.notch(0.02f))
+        assertEquals(8, ShadeSound.notch(0.5f))
+        assertEquals(16, ShadeSound.notch(1f))
+        assertTrue(ShadeSound.pitch(0) >= 0.5f && ShadeSound.pitch(16) <= 2f)
+    }
 }

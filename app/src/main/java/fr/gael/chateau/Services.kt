@@ -160,6 +160,7 @@ class LockService : AccessibilityService() {
         // En plus du système, on est prévenu quand s'ouvre l'écran des applis récentes, qui appartient au launcher du téléphone.
         Recents.system?.let { page -> runCatching { serviceInfo = serviceInfo.apply { packageNames = arrayOf(SYSTEM, page.packageName) } } }
         runCatching { ContextCompat.registerReceiver(this, events, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
+        ShadeSound.load(this)
         place(!locked())
         main.postDelayed(heal, 1_000)
     }

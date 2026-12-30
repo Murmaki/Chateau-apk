@@ -733,6 +733,7 @@ private fun SetupScreen(resumes: Int, go: Go) {
     var sound by remember { mutableStateOf(KeyboardPrefs.sound(ctx)) }
     var buzz by remember { mutableStateOf(KeyboardPrefs.buzz(ctx)) }
     var trial by remember { mutableStateOf("") }
+    var creak by remember { mutableStateOf(ShadeSound.on(ctx)) }
     var clank by remember { mutableStateOf(LockSound.on(ctx)) }
     var fix by remember { mutableStateOf(KeyboardPrefs.fix(ctx)) }
     val (become, becomeDialog) = rememberBecomeSms()
@@ -902,6 +903,13 @@ private fun SetupScreen(resumes: Int, go: Go) {
                     clank = !clank
                     LockSound.set(ctx, clank)
                     if (clank) LockSound.play(ctx)
+                }
+            }
+            item {
+                Quest(R.drawable.ic_musique, "Bruits du volet", "Pont-levis, boutons, jauges et notifications", creak, if (creak) "Oui" else "Non") {
+                    creak = !creak
+                    ShadeSound.set(ctx, creak)
+                    ShadeSound.play(ctx, ShadeSound.Noise.Open)
                 }
             }
             item {

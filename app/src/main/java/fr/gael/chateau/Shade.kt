@@ -220,6 +220,7 @@ class ShadeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(AColor.TRANSPARENT), SystemBarStyle.dark(AColor.TRANSPARENT))
         Phone.watchTorch(applicationContext)
+        if (savedInstanceState == null) ShadeSound.play(applicationContext, ShadeSound.Noise.Open)
         WeatherStore.refresh(this)
         setContent {
             val density = LocalDensity.current
@@ -274,19 +275,34 @@ private fun ShadeScreen(close: () -> Unit) {
     fun leave() {
         if (leaving) return
         leaving = true
+        ShadeSound.play(ctx, ShadeSound.Noise.Close)
         scope.launch {
             if (motion) down.animateTo(0f, tween(150, easing = LinearEasing))
             close()
         }
     }
     BackHandler { leave() }
-    val act: (() -> Unit) -> () -> Unit = { run ->
+    // Le son du bouton qui s'éteint part avant l'action : passer en vibreur le rendrait muet.
+    val act: (Boolean, () -> Unit) -> () -> Unit = { was, run ->
         {
+            if (was) ShadeSound.play(ctx, ShadeSound.Noise.Off)
             run()
+            if (!was) ShadeSound.play(ctx, ShadeSound.Noise.On)
             tick++
         }
     }
+    val page: (() -> Unit) -> () -> Unit = { run ->
+        {
+            ShadeSound.play(ctx, ShadeSound.Noise.Page)
+            run()
+        }
+    }
     val items = Notifs.items
+    val count = remember { intArrayOf(items.size) }
+    LaunchedEffect(items.size) {
+        if (items.size < count[0] && !leaving) ShadeSound.play(ctx, ShadeSound.Noise.Puff)
+        count[0] = items.size
+    }
 
     Column(
         Modifier.fillMaxSize()
@@ -304,19 +320,19 @@ private fun ShadeScreen(close: () -> Unit) {
                 val on = remember(tick) { listOf(Phone.wifi(ctx), Phone.data(ctx), Phone.bluetooth(ctx), Phone.plane(ctx), Phone.rings(ctx), Phone.quiet(ctx), Phone.rotates(ctx)) }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                        Tile(R.drawable.v_wifi, "Wi-Fi", on[0], Modifier.weight(1f), size = 18) { Phone.openWifi(ctx) }
-                        Tile(R.drawable.v_data, "Données", on[1], Modifier.weight(1f), size = 18) { Phone.openData(ctx) }
-                        Tile(R.drawable.tel_bt, "Bluetooth", on[2], Modifier.weight(1f), size = 18) { startSafely(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-                        Tile(R.drawable.v_avion, "Avion", on[3], Modifier.weight(1f), size = 18) { startSafely(ctx, Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) }
+                        Tile(R.drawable.v_wifi, "Wi-Fi", on[0], Modifier.weight(1f), size = 18, onClick = page { Phone.openWifi(ctx) })
+                        Tile(R.drawable.v_data, "Données", on[1], Modifier.weight(1f), size = 18, onClick = page { Phone.openData(ctx) })
+                        Tile(R.drawable.tel_bt, "Bluetooth", on[2], Modifier.weight(1f), size = 18, onClick = page { startSafely(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) })
+                        Tile(R.drawable.v_avion, "Avion", on[3], Modifier.weight(1f), size = 18, onClick = page { startSafely(ctx, Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                        Tile(R.drawable.v_lampe, "Lampe", Phone.torch, Modifier.weight(1f), size = 18, onClick = act { Phone.toggleTorch(ctx) })
+                        Tile(R.drawable.v_lampe, "Lampe", Phone.torch, Modifier.weight(1f), size = 18, onClick = act(Phone.torch) { Phone.toggleTorch(ctx) })
                         Tile(
                             if (on[4]) R.drawable.v_cloche else R.drawable.v_vibre, if (on[4]) "Sonnerie" else "Vibreur", on[4],
-                            Modifier.weight(1f), size = 18, onClick = act { Phone.toggleRing(ctx) },
+                            Modifier.weight(1f), size = 18, onClick = act(on[4]) { Phone.toggleRing(ctx) },
                         )
-                        Tile(R.drawable.v_lune, "Silence", on[5], Modifier.weight(1f), size = 18, onClick = act { Phone.toggleQuiet(ctx) })
-                        Tile(R.drawable.v_tourne, "Rotation", on[6], Modifier.weight(1f), size = 18, onClick = act { Phone.toggleRotation(ctx) })
+                        Tile(R.drawable.v_lune, "Silence", on[5], Modifier.weight(1f), size = 18, onClick = act(on[5]) { Phone.toggleQuiet(ctx) })
+                        Tile(R.drawable.v_tourne, "Rotation", on[6], Modifier.weight(1f), size = 18, onClick = act(on[6]) { Phone.toggleRotation(ctx) })
                     }
                 }
             }
@@ -340,6 +356,7 @@ private fun ShadeScreen(close: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Btn("Volet Android", Modifier.weight(1f), size = 22) {
+                ShadeSound.play(ctx, ShadeSound.Noise.Page)
                 close()
                 if (!LockService.original()) Toast.makeText(ctx, "Active Château dans l'accessibilité", Toast.LENGTH_SHORT).show()
             }
@@ -374,10 +391,23 @@ private fun Clock(tick: Int) {
 /** Une jauge de jeu : dix crans dorés, qu'on remplit du doigt. */
 @Composable
 private fun Gauge(icon: Int, label: String, value: Float, set: (Float) -> Boolean) {
+    val ctx = LocalContext.current
     var held by remember { mutableStateOf<Float?>(null) }
-    val change by rememberUpdatedState(set)
     val at = held ?: value
-    LaunchedEffect(value) { held = null }
+    val notch = remember { intArrayOf(-1) }
+    // Un clic par cran franchi, de plus en plus aigu.
+    val change by rememberUpdatedState { v: Float ->
+        val from = if (notch[0] < 0) ShadeSound.notch(value) else notch[0]
+        val ok = set(v)
+        val to = ShadeSound.notch(v)
+        if (ok && to != from) ShadeSound.play(ctx, ShadeSound.Noise.Notch, ShadeSound.pitch(to))
+        notch[0] = to
+        ok
+    }
+    LaunchedEffect(value) {
+        held = null
+        notch[0] = -1
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Px(icon, Modifier.size(28.dp), label)
         Box(
